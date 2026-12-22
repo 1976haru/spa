@@ -262,7 +262,7 @@ class PlanScreens:
 
     # ---- every other mall ---------------------------------------------------------------------------------------------
 
-    def _count_card(self, key: str) -> None:
+    def _count_card(self, key: str, is_open: bool = False) -> None:
         """Price, costs and a goal in; what one sale leaves and how many are needed out."""
         ui, dollars = self.ui, key == "shopify"
         money = (lambda value: f"${value:,.2f}") if dollars else won
@@ -270,7 +270,7 @@ class PlanScreens:
             "원", {"goal": 300_000, "price": 20_000, "cost": 11_000, "ship": 3_000, "ad": 5, "back": 3, "lost": 6_000})
         labels = {"goal": f"한 달에 남길 돈 ({unit})", "price": f"판매가 ({unit})", "cost": f"상품값 ({unit})", "ship": f"내가 내는 배송비 ({unit})", "fee": "쇼핑몰과 결제 수수료 (%)",
                   "ad": "광고비 (판매가의 %)", "back": "반품 (100개 중 몇 개)", "lost": f"반품 한 건에 잃는 돈 ({unit})"}
-        with ui.expansion("몇 개 팔아야 돈이 되나요?", icon="calculate").classes("w-full bg-white rounded-xl"):
+        with ui.expansion("몇 개 팔아야 돈이 되나요?", icon="calculate", value=is_open).classes("w-full bg-white rounded-xl"):
             ui.label("숫자는 모두 예시입니다. 내 상품의 값으로 바꾸세요. 수수료는 상품 분류마다 달라 판매자 화면에서 확인해야 합니다.").classes("ss-help")
             with ui.row().classes("w-full gap-4 flex-wrap"):
                 fields = {name: ui.number(label, value={**start, "fee": FEE_GUESS.get(key, 10)}[name], min=0).props("debounce=400").classes("w-52") for name, label in labels.items()}

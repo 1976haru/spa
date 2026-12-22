@@ -8,8 +8,9 @@ from __future__ import annotations
 from datetime import date, datetime
 
 from ..paths import EXPORT_DIR
-from ..trade import broker, groupbuy, growth, sheets
+from ..trade import broker, course, groupbuy, growth, sheets
 from ..trade.guides import WORDS
+from ..trade.rules import beauty_findings
 from .plan import PlanScreens
 
 PLACES = {"deals": "진행 중인 공동구매", "companies": "업체와 상품", "influencers": "인플루언서", "money": "수익 계획", "me": "내 정보와 도움말"}
@@ -65,6 +66,7 @@ class BrokerScreens(PlanScreens):
             tasks = broker.todo()
             if tasks:
                 self._todo_card(tasks)
+            self._tools_card(self._broker_mall["key"], course.BROKER_TOOLS)
             self._broker_tabs = ui.toggle(PLACES, value=self._broker_place, on_change=lambda event: self._go(event.value)).props(
                 "unelevated no-caps toggle-color=primary").classes("flex-wrap").style("scroll-margin-top:90px")
             {"deals": self._deals_place, "companies": self._companies_place, "influencers": self._influencers_place, "money": self._money_place, "me": self._me_place}[self._broker_place]()
@@ -604,7 +606,7 @@ class BrokerScreens(PlanScreens):
 
         def post():
             self._text_dialog("인플루언서에게 줄 글 초안", broker.notice(deal_id), "첫 줄의 광고 표시는 지우지 마세요. 써 본 느낌은 인플루언서가 직접 적습니다.",
-                              check=lambda text: broker.notice_findings(text, deal["category"] in broker.FOOD_CATEGORIES))
+                              check=lambda text: broker.notice_findings(text, deal["category"] in broker.FOOD_CATEGORIES) + (beauty_findings(text) if deal["category"] == "뷰티" else []))
 
         ui.button("소개 글 초안과 점검", on_click=post, icon="article").props("outline").classes("self-start")
         self._timeline(deal)

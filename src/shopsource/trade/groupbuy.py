@@ -10,8 +10,8 @@ from datetime import date
 
 from ..db import connect, utc_now
 from . import store
-from .rules import WARN, Finding, blocked, claim_findings, goods_findings
-from .store import CANCELLED, FARM, HEALTH, NEW, PAID, REFUND, WAIT_PAY, won
+from .rules import WARN, Finding, blocked, wording, goods_findings
+from .store import BEAUTY, CANCELLED, FARM, HEALTH, NEW, PAID, REFUND, WAIT_PAY, won
 
 RUNNING, CLOSED, FAILED = "OPEN", "CLOSED", "FAILED"
 STATUS_KO = {RUNNING: "모집 중", CLOSED: "모집 성공", FAILED: "모집 실패"}
@@ -38,7 +38,7 @@ def create(values: dict, db=None) -> int:
     partner_percent, fee_percent = float(values.get("partner_percent") or 0), float(values.get("fee_percent") or 0)
     if not 0 <= partner_percent <= 80 or not 0 <= fee_percent <= 30:
         raise ValueError("파트너 몫이나 수수료 비율을 확인해 주세요.")
-    stop = blocked(goods_findings(goods, "", values.get("licences"), db)) if goods["kind"] in (HEALTH, FARM) else ""
+    stop = blocked(goods_findings(goods, "", values.get("licences"), db)) if goods["kind"] in (HEALTH, FARM, BEAUTY) else ""
     if stop:
         raise ValueError(stop)
     with connect(db) as con:
@@ -236,5 +236,5 @@ def notice(group_id: int, db=None, seller: dict | None = None) -> str:
     return "\n".join(lines + ([" · ".join(who)] if who else []))
 
 
-def notice_findings(text: str, food: bool) -> list[Finding]:
-    return claim_findings(text, food) + [Finding(WARN, "먼저 돈을 받고 나중에 보내면 구매안전서비스(에스크로)가 필요한지 확인하세요.")]
+def notice_findings(text: str, kind: str, functional: bool = False) -> list[Finding]:
+    return wording(text, kind, functional) + [Finding(WARN, "먼저 돈을 받고 나중에 보내면 구매안전서비스(에스크로)가 필요한지 확인하세요.")]

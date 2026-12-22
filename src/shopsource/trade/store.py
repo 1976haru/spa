@@ -10,8 +10,8 @@ import json
 from ..db import connect, init_db, utc_now
 from ..pricing import channel_scope, compute_price, get_policy
 
-GENERAL, HEALTH, FARM = "GENERAL", "HEALTH", "FARM"
-KINDS = {GENERAL: "일반 상품", HEALTH: "건강식품", FARM: "농수산물"}
+GENERAL, HEALTH, FARM, BEAUTY = "GENERAL", "HEALTH", "FARM", "BEAUTY"
+KINDS = {GENERAL: "일반 상품", HEALTH: "건강식품", BEAUTY: "화장품", FARM: "농수산물"}
 
 WAIT_PAY, NEW, CONFIRMED, REQUESTED, SHIPPED = "WAIT_PAY", "NEW", "CONFIRMED", "REQUESTED", "SHIPPED"
 HOLD, CANCELLED, REFUND = "HOLD", "CANCELLED", "REFUND"
@@ -107,7 +107,7 @@ CREATE TABLE IF NOT EXISTS trade_cache (
 # Details that only some products need are kept together in ``extra_json``.
 EXTRA_FIELDS = ("origin", "maker", "capacity", "expiry", "storage", "ingredients", "food_kind", "report_no", "review_no",
                 "imported", "gmo", "tax_free", "fresh", "name_en", "weight_kg", "keywords", "unit_price", "claims_checked",
-                "coupang_attributes", "smartstore_category", "smartstore_category_name", "detail_images")
+                "cosmetic_seller", "functional", "coupang_attributes", "smartstore_category", "smartstore_category_name", "detail_images")
 SUPPLIER_FIELDS = ("cost", "ship_cost", "stock")          # refreshed when a supplier file is read again
 MAX_TEXT = 20000
 

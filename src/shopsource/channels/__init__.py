@@ -72,6 +72,7 @@ CHANNELS: dict[str, Channel] = {channel.key: channel for channel in (
     Channel("smartstore", "스마트스토어", "KRW", "네이버에서 한국 손님에게", "#15803d", desk=API),
     Channel("ai_group", "AI 공동구매", "KRW", "업체와 인플루언서를 이어 주고 수수료", "#6d4ad6", _BROKER, desk=BROKER),
     Channel("health", "건강식품", "KRW", "공급처가 대신 보내는 위탁", "#1d5fbf", _CONSIGNMENT, desk=CONSIGN),
+    Channel("beauty", "화장품", "KRW", "공급처가 대신 보내는 위탁", "#a3246f", _CONSIGNMENT, desk=CONSIGN),
     Channel("farm", "농수산물", "KRW", "산지에서 바로 보내는 위탁", "#8a5a0a", _CONSIGNMENT, desk=CONSIGN),
     Channel("danggeun", "당근 공동구매", "KRW", "동네 손님을 모아 함께", "#a8420f", _GROUP_BUY, on_street=False, desk=GROUP),
 )}

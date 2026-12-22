@@ -13,13 +13,13 @@ from ..paths import EXPORT_DIR
 from ..pricing import channel_scope, get_policy
 from ..security import redact_text
 from ..trade import groupbuy, http, sheets, shopee, store
+from ..trade.course import KIND_OF
 from ..trade.guides import GUIDES, rows
 from ..trade.http import NeedsInput
 from ..trade.rules import FOOD_KINDS, STOP, goods_findings
 from ..trade.service import CONNECTORS, Trade, key_deadline
 
 SCOPE_KO = {"coupang": "쿠팡", "smartstore": "스마트스토어"}
-KIND_OF = {"health": store.HEALTH, "farm": store.FARM}
 ACCOUNT_STEPS = {
     "coupang": ("쿠팡 WING(wing.coupang.com)에 사업자로 가입하고 사업자 인증을 마칩니다.",
                 "WING에서 출고지와 반품지를 등록합니다.",
@@ -226,7 +226,7 @@ class TradeScreens:
             more["keywords"] = ui.input("검색어 (쉼표로 구분)", value=extra.get("keywords") or "").classes("w-full")
 
             food = ui.column().classes("w-full gap-3 bg-slate-50 rounded-xl p-4")
-            food.bind_visibility_from(fields["kind"], "value", backward=lambda value: value != store.GENERAL)
+            food.bind_visibility_from(fields["kind"], "value", backward=lambda value: value in (store.HEALTH, store.FARM))
             with food:
                 ui.label("식품 정보").classes("font-semibold")
                 with ui.row().classes("w-full gap-4 flex-wrap"):
@@ -241,6 +241,17 @@ class TradeScreens:
                     more["food_kind"] = ui.select({None: "골라 주세요", **FOOD_KINDS}, value=extra.get("food_kind"), label="어떤 식품인가요?").classes("w-80")
                     more["report_no"] = ui.input("품목제조신고번호", value=extra.get("report_no") or "").classes("w-56")
                     more["review_no"] = ui.input("광고 자율심의번호", value=extra.get("review_no") or "").classes("w-56")
+
+            beauty = ui.column().classes("w-full gap-3 bg-slate-50 rounded-xl p-4")
+            beauty.bind_visibility_from(fields["kind"], "value", backward=lambda value: value == store.BEAUTY)
+            with beauty:
+                ui.label("화장품 정보").classes("font-semibold")
+                ui.label("포장에 적힌 그대로 옮겨 적으세요.").classes("ss-help")
+                with ui.row().classes("w-full gap-4 flex-wrap"):
+                    more["cosmetic_seller"] = ui.input("화장품책임판매업자", value=extra.get("cosmetic_seller") or "").classes("w-56")
+                    skin = {"expiry": ui.input("사용기한", value=extra.get("expiry") or "").classes("w-56")}
+                skin["ingredients"] = ui.textarea("전성분", value=extra.get("ingredients") or "").classes("w-full").props("autogrow")
+                more["functional"] = ui.checkbox("기능성화장품으로 심사받거나 보고한 상품", value=bool(extra.get("functional")))
 
             with ui.expansion("스마트스토어 분류", icon="category", value=channel == "smartstore").classes("w-full"):
                 ui.label("네이버와 연결한 뒤 쓸 수 있습니다.").classes("ss-help")
@@ -271,6 +282,8 @@ class TradeScreens:
                 if goods_id and numbers["stock"] == goods["stock"]:
                     del numbers["stock"]  # untouched: orders may have changed the real count meanwhile
                 chosen = {key: item.value for key, item in more.items()}
+                if fields["kind"].value == store.BEAUTY:  # the food block holds the same two details under other names
+                    chosen |= {key: item.value for key, item in skin.items()}
                 if category.value:
                     chosen |= {"smartstore_category": category.value, "smartstore_category_name": (category.options or {}).get(category.value, "")}
                 return {**numbers, "images": (pictures.value or "").splitlines(), "extra": chosen}
@@ -487,6 +500,7 @@ class TradeScreens:
             waiting = sum(1 for order in store.list_orders() if order["goods_id"] and self._kind_of(order) == KIND_OF[key])
             orders = (f"처리할 주문 {waiting}건", True, "/orders")
         self._stage_cards(mall, list(((mall["stages"][index], *step) for index, step in enumerate((first, price, third, orders)))))
+        self._path_card(key)
         self._guide_card(key)
         self._count_card(key)
         {API: self._api_desk, SHEET: self._sheet_desk, GROUP: self._group_desk, CONSIGN: self._consign_desk}[kind](mall)
@@ -652,14 +666,17 @@ class TradeScreens:
 
     # ---- health food, farm and sea goods ---------------------------------------------------------------------
 
-    def _seller_card(self, health: bool) -> None:
-        ui, settings, fields = self.ui, self.trade.licences(), {}
+    def _seller_card(self, kind: str) -> None:
+        ui, settings, fields, health = self.ui, self.trade.licences(), {}, kind == store.HEALTH
         with ui.card().classes("w-full p-6 gap-3"):
             ui.label("팔기 전에 필요한 신고").classes("ss-card-title")
             ui.label("1. 통신판매업 신고: 정부24에서 합니다. 면제 대상인지도 여기서 확인할 수 있습니다.")
             if health:
                 ui.label("2. 건강기능식품판매업 영업신고: 온라인 교육을 먼저 받고 관할 시·군·구청이나 정부24에서 합니다. 해마다 보수교육도 받아야 합니다.")
                 ui.label("3. 광고 문구: 공급처에 자율심의를 받은 문구와 심의번호를 달라고 하세요. 병이 낫는다는 말은 쓸 수 없습니다.")
+            elif kind == store.BEAUTY:
+                ui.label("2. 화장품: 책임판매업자가 내놓은 상품을 받아 그대로 팔면 화장품 영업등록 대상이 아니라고 안내합니다. 내 상표로 만들거나 수입하면 등록해야 하니 식약처에 먼저 확인하세요.")
+                ui.label("3. 광고 문구: 아토피, 재생, 독소 배출 같은 말은 쓸 수 없습니다. 미백, 주름 개선, 자외선 차단은 기능성화장품에만 씁니다.")
             else:
                 ui.label("2. 원산지: 상품 화면에서 손님이 바로 볼 수 있게 적어야 합니다. 표시 책임은 파는 사람에게도 있습니다.")
                 ui.label("3. 신선식품: 보내는 요일과 보관 방법을 공급처와 정하고, 상한 상품의 환불 기준을 미리 받아 두세요.")
@@ -677,7 +694,7 @@ class TradeScreens:
 
     def _consign_desk(self, mall: dict) -> None:
         ui, kind = self.ui, KIND_OF[mall["key"]]
-        self._seller_card(kind == store.HEALTH)
+        self._seller_card(kind)
         self._goods_tools(kind)
         with ui.card().classes("w-full p-6 gap-3"):
             ui.label("어디에서 팔까요?").classes("ss-card-title")
@@ -690,7 +707,7 @@ class TradeScreens:
                 with box:
                     self._goods_table(place, kind)
 
-            ui.toggle(places, value=next(iter(places)), on_change=lambda event: draw(event.value)).props("unelevated no-caps toggle-color=primary")
+            ui.toggle(places, value=next(iter(places)), on_change=lambda event: draw(event.value)).props("unelevated no-caps toggle-color=primary").classes("flex-wrap")
             box = ui.column().classes("w-full gap-0")
             draw(next(iter(places)))
 
@@ -806,7 +823,7 @@ class TradeScreens:
             def check():
                 checks.clear()
                 with checks:
-                    self._findings(groupbuy.notice_findings(text.value or "", group["kind"] != store.GENERAL))
+                    self._findings(groupbuy.notice_findings(text.value or "", group["kind"]))
 
             text.on("blur", check)
             check()

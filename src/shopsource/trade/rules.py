@@ -2,13 +2,14 @@
 
 These find common mistakes; they are not legal advice and passing them is not an approval.
 Food claims: 식품 등의 표시·광고에 관한 법률 제8조.  Origin: 농수산물의 원산지 표시 등에 관한 법률 제5조.
+Cosmetics: 화장품법 제13조 and the ministry's advertising guideline as reported on 2026-11-30.
 """
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
 
-from .store import FARM, HEALTH, sale_price, sellable
+from .store import BEAUTY, FARM, HEALTH, sale_price, sellable
 
 STOP, WARN = "STOP", "WARN"
 FUNCTIONAL, PLAIN_FOOD = "FUNCTIONAL", "PLAIN"
@@ -32,13 +33,18 @@ _BOAST = {re.compile(r"부작용\s*(?:이|은)?\s*(?:전혀\s*)?(?:없|제로)")
           re.compile(r"(?:100\s*%|무조건|반드시)\s*(?:효과|보장|환불)|최고의?\s*효과|기적"): "효과를 장담하는 말"}
 
 
+def _all(pattern: re.Pattern, text: str) -> str:
+    """Every hit once, so one reading fixes them all."""
+    return ", ".join(f"“{hit[:30]}”" for hit in list(dict.fromkeys(match.group().strip() for match in pattern.finditer(text)))[:6])
+
+
 def claim_findings(text: str, food: bool = True) -> list[Finding]:
     """Words that food advertising may not use, or that need a second look."""
     found = []
     if food:
         cure = _CURE.search(text)
         if cure:
-            found.append(Finding(STOP, f"병을 낫게 하거나 막는다는 표현은 식품에 쓸 수 없습니다: “{cure.group()[:30]}”"))
+            found.append(Finding(STOP, f"병을 낫게 하거나 막는다는 표현은 식품에 쓸 수 없습니다: {_all(_CURE, text)}"))
         elif _ILLNESS_ONLY.search(text):
             found.append(Finding(WARN, f"병 이름이 들어 있습니다: “{_ILLNESS_ONLY.search(text).group()}”. 효과가 있는 것처럼 읽히면 지우세요."))
         for pattern, label in _BOAST.items():
@@ -46,6 +52,31 @@ def claim_findings(text: str, food: bool = True) -> list[Finding]:
             if match:
                 found.append(Finding(WARN, f"{label}이 들어 있습니다: “{match.group()[:30]}”. 과장 광고가 될 수 있습니다."))
     return found
+
+
+_MEDICAL = re.compile(r"아토피|건선|비염|모낭충|습진|무좀|항염|소염|염증|면역|독소|디톡스|해독|근육\s*이완|이중턱|중안부|지방\s*분해|(?:세포|피부|조직)\s*재생|줄기세포|(?:여드름|흉터|기미|탈모)\S*\s*(?:치료|제거|완치)|치료|통증")
+_FUNCTION = re.compile(r"미백|주름\s*(?:개선|완화|제거)|자외선\s*차단|탈모\s*(?:증상\s*)?(?:완화|개선)|SPF\s*\d+", re.I)
+
+
+def beauty_findings(text: str, functional: bool = False) -> list[Finding]:
+    """Words cosmetics may not use, or only as a reviewed or reported functional cosmetic."""
+    found = []
+    medical, function = _MEDICAL.search(text), _FUNCTION.search(text)
+    if medical:
+        found.append(Finding(STOP, f"화장품에 쓸 수 없는 의학 표현입니다: {_all(_MEDICAL, text)}"))
+    if function and not functional:
+        found.append(Finding(STOP, f"기능성화장품으로 심사받거나 보고한 상품에만 쓸 수 있는 말입니다: {_all(_FUNCTION, text)}"))
+    if "여드름" in text and not medical:
+        found.append(Finding(WARN, "여드름이라는 말은 증명할 자료가 있을 때만 쓸 수 있습니다. 공급처에 자료를 물어보세요."))
+    boast = re.search(r"부작용\s*(?:이|은)?\s*(?:전혀\s*)?없|(?:의사|피부과|약사)\S*\s*(?:가|이)?\s*(?:추천|처방)|최고의?\s*효과|100\s*%\s*(?:효과|천연)", text)
+    if boast:
+        found.append(Finding(WARN, f"과장 광고가 될 수 있는 말입니다: “{boast.group()}”"))
+    return found
+
+
+def wording(text: str, kind: str, functional: bool = False) -> list[Finding]:
+    """The claim check that belongs to this kind of goods."""
+    return beauty_findings(text, functional) if kind == BEAUTY else claim_findings(text, kind in (HEALTH, FARM))
 
 
 def seller_findings(kind: str, licences: dict) -> list[Finding]:
@@ -85,7 +116,14 @@ def goods_findings(goods: dict, channel: str = "", licences: dict | None = None,
             need(extra.get("review_no"), "기능성을 광고하려면 자율심의를 받은 문구인지 공급처에 확인하고 심의번호를 적어 두세요.", WARN)
         elif re.search(r"건강\s*기능\s*식품", goods["name"] + goods["description"]):
             found.append(Finding(STOP, "일반 식품을 건강기능식품이라고 적으면 안 됩니다."))
-    found += claim_findings(goods["name"] + "\n" + goods["description"], food)
+    if kind == BEAUTY:
+        need(extra.get("cosmetic_seller"), "포장에 적힌 화장품책임판매업자를 적어 주세요.")
+        need(extra.get("ingredients"), "전성분을 포장에 적힌 그대로 적어 주세요.")
+        need(extra.get("capacity"), "용량을 적어 주세요.")
+        need(extra.get("expiry"), "사용기한이나 개봉 후 사용 기간을 적어 주세요.")
+        if channel == "smartstore":
+            found.append(Finding(STOP, "스마트스토어의 화장품 표시 항목은 아직 자동으로 채우지 못합니다. 이 상품은 스마트스토어센터에서 직접 올려 주세요."))
+    found += wording(goods["name"] + "\n" + goods["description"], kind, bool(extra.get("functional")))
     if channel:
         need(sale_price(goods, channel, db), "가격 규칙이 없습니다. 쇼핑몰 화면에서 가격을 먼저 저장해 주세요.")
     if channel == "coupang":
@@ -95,6 +133,8 @@ def goods_findings(goods: dict, channel: str = "", licences: dict | None = None,
     if channel == "shopee":
         need(extra.get("name_en"), "영어 상품 이름을 적어 주세요.")
         need(extra.get("weight_kg"), "포장한 무게(kg)를 적어 주세요.")
+        if kind == BEAUTY:
+            found.append(Finding(WARN, "화장품은 나라마다 등록이나 신고가 필요할 수 있습니다. 쇼피 셀러센터에서 먼저 확인하세요."))
         if food:
             found.append(Finding(WARN, "식품은 나라마다 수입 규정이 다릅니다. 보낼 수 있는 품목인지 쇼피에 먼저 확인하세요."))
     return found

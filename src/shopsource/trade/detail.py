@@ -4,16 +4,17 @@ from __future__ import annotations
 from html import escape
 
 from .rules import FUNCTIONAL
-from .store import HEALTH
+from .store import BEAUTY, HEALTH
 
 SEE_PAGE = "상세페이지 참조"
 
 
 def facts(goods: dict, phone: str = "") -> list[tuple[str, str]]:
-    extra = goods["extra"]
+    extra, beauty = goods["extra"], goods["kind"] == BEAUTY
     rows = [("상품명", goods["name"]), ("생산자·제조사", extra.get("maker")), ("원산지", extra.get("origin")),
-            ("용량·중량", extra.get("capacity")), ("소비기한", extra.get("expiry")), ("보관 방법", extra.get("storage")),
-            ("원재료", extra.get("ingredients")), ("품목제조신고번호", extra.get("report_no")),
+            ("용량·중량", extra.get("capacity")), ("화장품책임판매업자", extra.get("cosmetic_seller")),
+            ("사용기한" if beauty else "소비기한", extra.get("expiry")), ("보관 방법", extra.get("storage")),
+            ("전성분" if beauty else "원재료", extra.get("ingredients")), ("품목제조신고번호", extra.get("report_no")),
             ("광고 자율심의번호", extra.get("review_no")), ("고객 상담", phone)]
     return [(label, str(value)) for label, value in rows if value]
 

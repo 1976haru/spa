@@ -21,6 +21,7 @@ from .broker import BrokerScreens
 from .easy import EasyScreens, duration_text, is_reference
 from .trade import KIND_OF, TradeScreens
 from .v2_service import list_stores
+from .workshop import WorkshopScreens
 
 HUB_CSS = """
 <style>
@@ -127,7 +128,7 @@ def own_shops() -> int:
     return sum(1 for store in list_stores() if not is_reference(store))
 
 
-class HubScreens(BrokerScreens, TradeScreens, EasyScreens):
+class HubScreens(WorkshopScreens, BrokerScreens, TradeScreens, EasyScreens):
     # ---- menu ---------------------------------------------------------------------------------
 
     def menu(self, path: str, mall_key: str = "") -> None:
@@ -140,6 +141,7 @@ class HubScreens(BrokerScreens, TradeScreens, EasyScreens):
         ui.label("함께 쓰는 도구").classes("ss-help px-3 pt-4 pb-1")
         self._menu_link("/orders", "주문함", path == "/orders", icon="local_shipping")
         self._menu_link("/goods", "내 상품", path == "/goods", icon="sell")
+        self._menu_link("/tools", "작업 도구", path == "/tools", icon="handyman")
         self._menu_link("/products", "모은 상품 (아마존)", path == "/products", icon="inventory_2")
         self._menu_link("/setup", "처음 설정", path == "/setup", icon="settings")
 
@@ -301,6 +303,8 @@ class HubScreens(BrokerScreens, TradeScreens, EasyScreens):
         if mall["desk"]:
             self.desk(mall)
         else:
+            self._steady()
+            self._path_card(key)
             self._guide_card(key)
             self._count_card(key)
             self._live(lambda: (self.autopilot.latest(), self._setup_state(), self._collected()),

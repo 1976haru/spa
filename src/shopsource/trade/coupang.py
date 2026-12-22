@@ -16,7 +16,7 @@ from urllib.parse import quote, urlencode
 from . import http
 from .detail import SEE_PAGE, facts, page_html
 from .http import MallError, NeedsInput
-from .store import CANCELLED, CONFIRMED, FARM, HOLD, LIVE, NEW, SHIPPED, WAITING, goods_code, sellable
+from .store import BEAUTY, CANCELLED, CONFIRMED, FARM, HOLD, LIVE, NEW, SHIPPED, WAITING, goods_code, sellable
 
 HOST = "https://api-gateway.coupang.com"
 SELLER = "/v2/providers/seller_api/apis/api/v1/marketplace"
@@ -148,13 +148,13 @@ class Coupang:
         categories = meta.get("noticeCategories") or []
         if not categories:
             return []
-        wanted = "농" if goods["kind"] == FARM else "식품"
+        wanted = {FARM: "농", BEAUTY: "화장품"}.get(goods["kind"], "식품")
         category = next((item for item in categories if goods["kind"] != "GENERAL" and wanted in item["noticeCategoryName"]),
                         categories[0] if goods["kind"] != "GENERAL" else
                         next((item for item in categories if "기타" in item["noticeCategoryName"]), categories[0]))
         known = dict(facts(goods, self.settings.get("phone", "")))
         words = (("원산지", "원산지"), ("제조국", "원산지"), ("소비기한", "소비기한"), ("유통기한", "소비기한"), ("용량", "용량·중량"), ("중량", "용량·중량"),
-                 ("생산자", "생산자·제조사"), ("제조자", "생산자·제조사"), ("제조업", "생산자·제조사"), ("원재료", "원재료"), ("원료명", "원재료"),
+                 ("생산자", "생산자·제조사"), ("제조자", "생산자·제조사"), ("제조업", "생산자·제조사"), ("원재료", "원재료"), ("원료명", "원재료"), ("성분", "전성분"), ("사용기한", "사용기한"), ("책임판매", "화장품책임판매업자"),
                  ("보관", "보관 방법"), ("취급", "보관 방법"), ("상담", "고객 상담"), ("A/S", "고객 상담"), ("품명", "상품명"), ("제품명", "상품명"))
         return [{"noticeCategoryName": category["noticeCategoryName"], "noticeCategoryDetailName": detail["noticeCategoryDetailName"],
                  "content": next((known[label] for word, label in words if word in detail["noticeCategoryDetailName"] and known.get(label)), SEE_PAGE)}

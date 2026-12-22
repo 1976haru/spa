@@ -83,6 +83,7 @@ NAV_ITEMS = [
     ("/setup", "settings", "처음 설정"),
     ("/goods", "sell", "내 상품"),
     ("/orders", "local_shipping", "주문함"),
+    ("/tools", "handyman", "작업 도구"),
     ("/theme-operations", "hub", "여러 스토어 테마 관리"),
     ("/production", "rocket_launch", "실전 스토어 완성"),
     ("/completion", "fact_check", "스토어 완성"),
@@ -301,7 +302,7 @@ class OperatorUI:
         ui.colors(primary="#2563eb", secondary="#475569", accent="#14b8a6",
                   positive="#16a34a", negative="#dc2626", warning="#d97706")
         ui.query("body").classes("hub-page ss-comfortable")
-        simple = path in {"/", "/mall/{key}", "/shops", "/spark", "/setup", "/goods", "/orders"}  # these screens cover every shop at once
+        simple = path in {"/", "/mall/{key}", "/shops", "/spark", "/setup", "/goods", "/orders", "/tools"}  # these screens cover every shop at once
         drawer = ui.left_drawer(value=None).classes("bg-white gap-1 p-4").props("width=264 breakpoint=900 bordered")
         with drawer:
             hub.menu(path, mall_key)
@@ -333,6 +334,7 @@ class OperatorUI:
             elif path == "/setup": hub.setup()
             elif path == "/goods": hub.goods()
             elif path == "/orders": hub.orders()
+            elif path == "/tools": hub.tools()
             elif path == "/dashboard": self._dashboard()
             elif path == "/build": self._store_build()
             elif path == "/pilot": self._shopify_pilot()
