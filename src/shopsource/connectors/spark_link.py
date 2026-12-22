@@ -61,16 +61,18 @@ def missing_stock(folder: str | Path) -> list[str]:
     return missing
 
 
-def spark_price_numbers(policy: dict) -> dict:
-    """Spark sells at cost + percent + a fixed amount; these two never fall below our own price rule before rounding."""
+def spark_price_numbers(policy: dict, cheapest: float = 0) -> dict:
+    """Spark sells at cost + percent + a fixed amount; for goods costing
+    ``cheapest`` or more these two never earn less than our own price rule."""
     number = {key: Decimal(str(value)) for key, value in policy.items() if key != "currency"}
     fees = (number["payment_fee_percent"] + number["platform_fee_percent"] + number["refund_buffer_percent"]) / 100
     keep = 1 - fees - number["margin_percent"] / 100
     base = number["extra_cost"] + number["payment_fee_fixed"]
     percent = ((1 / keep - 1) * 100).to_integral_value(rounding=ROUND_CEILING)
-    flat = max(base / keep, (base + number["min_profit"]) / (1 - fees)).quantize(Decimal("0.01"), rounding=ROUND_CEILING)
+    low, slope = Decimal(str(cheapest or 0)), 1 + percent / 100
+    flat = max(base / keep, (low + base + number["min_profit"]) / (1 - fees) - low * slope, Decimal(0)).quantize(Decimal("0.01"), rounding=ROUND_CEILING)
     example = Decimal(30)
-    return {"percent": int(percent), "flat": float(flat), "example_cost": 30.0,
+    return {"percent": int(percent), "flat": float(flat), "cheapest": float(low), "example_cost": 30.0,
             "example_spark": float((example * (1 + percent / 100) + flat).quantize(Decimal("0.01"))),
             "example_ours": compute_price(30, policy)}
 

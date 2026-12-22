@@ -116,6 +116,14 @@ class TradeScreens:
         ui = self.ui
         with ui.card().classes("w-full p-6 gap-4"):
             ui.label("상품 넣기").classes("ss-card-title")
+            ui.label("처음이라면 순서대로 하나 만들어 보세요. 고르기부터 상세페이지까지 이어집니다.")
+            with ui.row().classes("gap-2 flex-wrap"):
+                for mall in list_malls():
+                    if mall["desk"] and mall["desk"] != BROKER and (kind is None or KIND_OF.get(mall["key"]) == kind):
+                        ui.button("순서대로 하나 만들기" if kind else mall["label"], icon="add_box",
+                                  on_click=lambda _, key=mall["key"]: ui.navigate.to(f"/make/{key}")).props("color=primary unelevated no-caps" if kind else "outline no-caps")
+            ui.separator()
+            ui.label("엑셀로 한꺼번에 넣기").classes("font-semibold")
             ui.label("공급처에서 받은 엑셀을 그대로 넣어 보세요. 상품명과 공급가 칸만 있으면 됩니다. "
                      "나중에 새 파일을 넣으면 공급가, 배송비, 재고만 새로 바뀝니다.").classes("ss-help")
             kind_choice = ui.select(store.KINDS, value=kind or store.GENERAL, label="파일에 든 상품 종류").classes("w-56")
@@ -135,11 +143,12 @@ class TradeScreens:
                 path = await self._call(sheets.goods_template, EXPORT_DIR / "templates" / "상품목록_양식.xlsx")
                 if path:
                     ui.download(path)
+                    ui.notify("양식을 받았습니다. 상품을 적어 옆의 [엑셀 파일 고르기]에 넣으세요.", type="positive")
 
             with ui.row().classes("w-full items-center gap-3 flex-wrap"):
                 ui.upload(label="엑셀 파일 고르기", on_upload=read, auto_upload=True).props('accept=".xlsx,.csv" flat bordered').classes("w-72")
                 ui.button("빈 양식 받기", on_click=template, icon="download").props("outline")
-                ui.button("하나씩 적기", on_click=lambda: self._goods_dialog(None, kind), icon="edit").props("color=primary unelevated")
+                ui.button("하나씩 적기", on_click=lambda: self._goods_dialog(None, kind), icon="edit").props("outline")
 
     def _goods_changed(self) -> None:
         for draw in getattr(self, "_goods_views", []):
@@ -335,6 +344,8 @@ class TradeScreens:
     # ---- buttons that act on chosen goods ----------------------------------------------------------------
 
     def _chosen(self, table) -> list[dict]:
+        if not table.selected and len(table.rows) == 1:
+            return list(table.rows)  # nothing to choose between
         if not table.selected:
             self.ui.notify("표 왼쪽 칸에서 상품을 골라 주세요.", type="warning")
         return list(table.selected)
@@ -458,6 +469,7 @@ class TradeScreens:
                            "\n".join(goods["images"])] for goods in chosen]
             if await self._call(sheets.write_xlsx, path, headings, table_rows, title="상품표"):
                 ui.download(path)
+                ui.notify("상품표를 받았습니다. 쇼핑몰의 등록 양식에 옮겨 붙이세요.", type="positive")
 
         ui.button("고른 상품을 엑셀로 받기", on_click=export, icon="download").props("color=primary unelevated")
 
@@ -490,7 +502,7 @@ class TradeScreens:
         orders = (f"새 주문 {fresh}건" if fresh else "새 주문이 없습니다", True, "/orders")
         ruled = "정했습니다" if get_policy(channel_scope(key), currency="KRW", channel=key) else "이익을 정해 주세요"
         goods_count = numbers["kinds"].get(KIND_OF[key], 0) if key in KIND_OF else sum(numbers["kinds"].values())
-        first = (f"내 상품 {goods_count}개", True, "" if key in KIND_OF else "/goods")
+        first = (f"내 상품 {goods_count}개", True, "/goods" if goods_count else f"/make/{key}")
         third = {API: (f"올린 상품 {numbers['listed'].get(key, 0)}개", True, ""), SHEET: ("엑셀로 올립니다", True, ""),
                  GROUP: (f"모집 중 {numbers['groups'].get(key, 0)}개", True, ""), CONSIGN: ("아래에서 쇼핑몰을 고르세요", True, "")}[kind]
         price = (ruled, True, "") if kind != CONSIGN else ("올릴 쇼핑몰의 규칙을 씁니다", True, "")
@@ -499,11 +511,26 @@ class TradeScreens:
         if kind == CONSIGN:
             waiting = sum(1 for order in store.list_orders() if order["goods_id"] and self._kind_of(order) == KIND_OF[key])
             orders = (f"처리할 주문 {waiting}건", True, "/orders")
-        self._stage_cards(mall, list(((mall["stages"][index], *step) for index, step in enumerate((first, price, third, orders)))))
+        connected = self.trade.state(key)["connected"]
+        if goods_count or connected:
+            third = (third[0] if connected or kind != API else "먼저 가게를 연결하세요", True, "#desk-connect" if kind == API and not connected else "#desk-goods")
+            if kind in {API, SHEET}:
+                price = (ruled, True, "#desk-price")
+        else:
+            price, third = (("상품을 만든 다음에 합니다", False, ""),) * 2
         self._path_card(key)
+        self._stage_cards(mall, list(((mall["stages"][index], *step) for index, step in enumerate((first, price, third, orders)))))
+        draw = {API: self._api_desk, SHEET: self._sheet_desk, GROUP: self._group_desk, CONSIGN: self._consign_desk}[kind]
+        if goods_count or connected:
+            if kind in {GROUP, CONSIGN}:
+                self._spot("goods")
+            draw(mall)
+        else:  # nothing to list yet: keep the working desk out of a beginner's way
+            with self.ui.expansion("상품이 생기면 쓰는 화면 미리 보기", icon="store").props('header-class="text-weight-bold"').classes("w-full bg-white rounded-xl"):
+                with self.ui.column().classes("w-full gap-4 p-3"):
+                    draw(mall)
         self._guide_card(key)
         self._count_card(key)
-        {API: self._api_desk, SHEET: self._sheet_desk, GROUP: self._group_desk, CONSIGN: self._consign_desk}[kind](mall)
 
     def _guide_card(self, key: str) -> None:
         ui, guide = self.ui, GUIDES.get(key)
@@ -520,8 +547,15 @@ class TradeScreens:
 
     def _api_desk(self, mall: dict) -> None:
         key = mall["key"]
-        self._connection_card(key)
+        connected = self.trade.state(key)["connected"]
+        if not connected:
+            self._spot("connect")
+            self._connection_card(key)
+        self._spot("goods")
         self._goods_table(key, None)
+        if connected:
+            self._connection_card(key)
+        self._spot("price")
         self._price_card("KRW", f"{mall['label']} 가격 정하기", "공급가에 배송비와 수수료, 남길 돈을 더해 판매가를 정합니다. 배송비는 무료로 올립니다. "
                          "수수료는 임시값이니 판매자 화면에서 내 상품 분류의 요율을 보고 고치세요.", scope=channel_scope(key))
 
@@ -601,11 +635,13 @@ class TradeScreens:
                 ui.label("한국 판매자가 쇼피와 자동으로 연결할 수 있는 조건을 아직 확인하지 못했습니다. 그래서 지금은 나라별 가격까지 계산한 상품표를 만들어 드립니다.")
                 ui.label("쇼피 셀러센터에서 대량등록 양식을 받아 이 표의 내용을 옮겨 붙이세요. 주문은 셀러센터에서 받은 주문 파일을 아래에 넣으면 됩니다.").classes("ss-help")
             self._country_card()
+        self._spot("goods")
         self._goods_table(key, None)
         with ui.card().classes("w-full p-6 gap-3"):
             ui.label("주문 파일 넣기").classes("ss-card-title")
             ui.label("쇼핑몰에서 받은 주문 엑셀을 넣으면 주문함에 합쳐집니다. 같은 파일을 두 번 넣어도 주문이 겹치지 않습니다.").classes("ss-help")
             self._order_upload(key)
+        self._spot("price")
         self._price_card("KRW", f"{mall['label']} 가격 정하기", "공급가를 넣어 보고 얼마가 남는지 확인하세요. "
                          + ("쇼피에서는 여기의 남길 이익, 최소 이익, 환불 대비만 쓰고 수수료는 위의 나라별 값을 씁니다." if key == "shopee"
                             else "수수료는 임시값이니 실제 수수료를 알면 고쳐서 저장하세요."), scope=channel_scope(key))
@@ -726,7 +762,7 @@ class TradeScreens:
                     ui.label("새 공동구매 열기").classes("ss-card-title")
                     if not goods:
                         ui.label("먼저 공동구매할 상품을 넣어 주세요.")
-                        ui.button("상품 넣으러 가기", on_click=lambda: ui.navigate.to("/goods"), icon="sell").props("color=primary unelevated")
+                        ui.button("상품 만들러 가기", on_click=lambda: ui.navigate.to(f"/make/{key}"), icon="sell").props("color=primary unelevated")
                     else:
                         self._group_form(key, goods, draw)
                 for group in groups:
@@ -966,6 +1002,8 @@ class TradeScreens:
             waiting = [order for order in working if not order["invoice"]]
             board.clear()
             with board:
+                if not everything and not store.list_orders(tuple(store.STATUS_KO)):
+                    self._no_orders(names, bool(connected))
                 with ui.element("div").classes("hub-stages").style("--mall:#1b2430"):
                     self._step("1. 주문 가져오기", f"{', '.join(SCOPE_KO[key] for key in connected)} 연결됨" if connected else "연결한 쇼핑몰이 없습니다",
                                "가져오기", self._collect_all(connected, draw), bool(connected))
@@ -982,6 +1020,48 @@ class TradeScreens:
                 self._order_table(everything, names, draw)
 
         draw()
+
+    def _no_orders(self, names: dict, connected: bool) -> None:
+        """What to do before the first order, with a look at how one is handled."""
+        ui = self.ui
+        with ui.card().classes("w-full p-6 gap-3 bg-blue-50"):
+            ui.label("아직 들어온 주문이 없습니다").classes("ss-card-title")
+            ui.label("연결한 쇼핑몰의 주문은 [가져오기]로 받습니다. 엑셀로 주고받는 쇼핑몰은 그 쇼핑몰에서 받은 주문 파일을 여기에 넣으세요." if connected else
+                     "쿠팡과 스마트스토어는 가게를 연결하면 주문을 가져옵니다. 다른 쇼핑몰은 그 쇼핑몰에서 받은 주문 파일을 여기에 넣으세요.")
+            with ui.row().classes("gap-3 flex-wrap items-center"):
+                ui.button("주문이 오면 어떻게 하는지 보기", on_click=self._order_example, icon="school").props("color=primary unelevated")
+                ui.button("팔 상품 만들러 가기", on_click=lambda: ui.navigate.to("/goods"), icon="add_box").props("outline")
+            with ui.expansion("주문 파일 넣기", icon="upload_file").classes("w-full"):
+                places = {mall["key"]: mall["label"] for mall in list_malls() if mall["desk"] in (API, SHEET)}
+                place = ui.select(places, value="shopee" if "shopee" in places else next(iter(places)), label="어느 쇼핑몰의 주문인가요?").classes("w-64")
+                box = ui.column()
+
+                def draw():
+                    box.clear()
+                    with box:
+                        self._order_upload(place.value)
+
+                place.on_value_change(draw)
+                draw()
+
+    def _order_example(self) -> None:
+        ui = self.ui
+        with ui.dialog() as dialog, ui.card().classes("w-[760px] max-w-[96vw] gap-3 rounded-2xl p-6"):
+            ui.label("주문 하나를 처리하는 순서").classes("ss-card-title")
+            ui.label("지어낸 주문으로 보여 드립니다. 실제로 저장되거나 보내지는 것은 없습니다.").classes("ss-help")
+            for number, (title, text, sample) in enumerate((
+                    ("주문 가져오기", "새 주문이 주문함에 들어오고 재고가 그만큼 줄어듭니다.", "쿠팡 · 신규 · 싱크대 물막이 1개 · 받는 분 김연습"),
+                    ("공급처에 주문서 보내기", "공급처마다 엑셀 주문서가 만들어집니다. 이 파일을 공급처에 보내면 공급처가 손님에게 바로 보냅니다.", "주문키 A1 · 김연습 · 서울시 연습구 연습로 1 · 싱크대 물막이 1개 · 택배사 [빈칸] · 송장번호 [빈칸]"),
+                    ("송장 넣기", "공급처가 택배사와 송장번호를 채워 돌려준 파일을 그대로 넣습니다.", "주문키 A1 · CJ대한통운 · 송장번호 1234-0000-0000"),
+                    ("보냈다고 알리기", "보내기 직전에 취소된 주문인지 다시 확인하고, 쇼핑몰에 송장번호를 알립니다.", "김연습 님 주문을 보냄으로 바꿨습니다")), 1):
+                with ui.column().classes("w-full gap-1 border border-slate-200 rounded-xl p-4"):
+                    ui.label(f"{number}. {title}").classes("font-bold text-lg")
+                    ui.label(text)
+                    ui.label("예: " + sample).classes("bg-slate-100 rounded-lg px-3 py-2 w-full")
+            ui.label("새 주문은 보통 하루 두 번, 아침과 공급처 마감 한 시간 전에 확인하면 됩니다. 마감 시각은 공급처에 물어보세요.")
+            ui.button("닫기", on_click=dialog.close).props("flat").classes("self-end")
+        dialog.on("hide", dialog.delete)
+        dialog.open()
 
     def _step(self, title: str, status: str, button: str, action, usable: bool) -> None:
         ui = self.ui

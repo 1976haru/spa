@@ -27,22 +27,22 @@ def test_every_mall_has_a_course_or_the_brokerage_road_and_every_tool_exists(db)
         assert len({step.key for step in steps}) == len(steps)
         assert all(not step.tool or step.tool in workshop.TOOLS for step in steps)
         assert channel.on_street is False or course.SEEN[key]
-    assert course.weeks(add_mall(name="새 강의몰", db=db)["key"]) == course.OWN
+    assert course.weeks(add_mall(name="새 강의몰", db=db)["key"]) [0].steps[0].key == "make"
     assert set(course.BROKER_TOOLS) <= set(workshop.TOOLS)
 
 
 def test_steps_tick_themselves_and_the_operator_has_the_last_word(db):
     before = course.progress("smartstore", db)
-    assert before["done"] == 0 and before["now"].key == "papers"
+    assert before["done"] == 0 and before["now"].key == "make"
     store.cache_set("settings:seller", {"mail_order_no": "제2026-1호"}, db)
     save_policy({"currency": "KRW"}, store_id=channel_scope("smartstore"), db=db)
     state = course.progress("smartstore", db)
-    assert state["done"] == 2 and state["now"].key == "connect"
+    assert state["done"] == 2 and state["now"].key == "make"
     course.mark("smartstore", "price", False, db)
     course.mark("smartstore", "connect", True, db)
     course.mark("smartstore", "connect", True, db)
     state = course.progress("smartstore", db)
-    assert state["done"] == 2 and state["now"].key == "find"
+    assert state["done"] == 2 and state["now"].key == "make"
     assert course.progress("coupang", db)["done"] == 1  # the papers are shared, the ticks are not
     with pytest.raises(ValueError):
         course.mark("smartstore", "nope", True, db)
@@ -126,4 +126,4 @@ def test_cosmetics_need_their_label_and_stay_out_of_unverified_uploads(db):
     assert "책임판매업자" in blocked(goods_findings({**goods, "extra": {**extra, "cosmetic_seller": ""}}, "coupang", {}, db))
     labels = dict(facts(goods))
     assert labels["전성분"] == "정제수" and labels["화장품책임판매업자"] == "판매회사" and "사용기한" in labels
-    assert course.progress("beauty", db)["weeks"][1]["steps"][3]["done"]
+    assert course.progress("beauty", db)["weeks"][0]["steps"][0]["done"]

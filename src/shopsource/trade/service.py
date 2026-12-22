@@ -62,6 +62,8 @@ class Trade:
             if access.strip() or secret.strip():
                 http.save_keys(channel, access, secret)
                 values = {**values, "issued_on": date.today().isoformat()}
+            elif channel in CONNECTORS and not self._keys(channel):
+                raise MallError("쇼핑몰에서 받은 두 값을 빈칸에 넣은 다음 눌러 주세요. 받는 방법은 바로 위의 준비 순서에 있습니다.")
             self.save_settings(channel, {**values, "connected": False})
             result = self.client(channel).check()
             note = result.pop("note")

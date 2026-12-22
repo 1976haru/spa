@@ -19,6 +19,7 @@ from ..trade import store as trade_store
 from ..trade.guides import WORDS, in_order, rows
 from .broker import BrokerScreens
 from .design import DesignScreens
+from .make import MakeScreens
 from .easy import EasyScreens, duration_text, is_reference
 from .trade import KIND_OF, TradeScreens
 from .v2_service import list_stores
@@ -64,6 +65,7 @@ body { color:var(--ink); font-family:Pretendard,'Pretendard Variable','Malgun Go
 .hub-stages { display:grid; width:100%; gap:12px; grid-template-columns:repeat(4,minmax(0,1fr)); }
 @media (max-width:760px) { .hub-stages { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 .hub-stage { background:#fff; border-radius:12px; padding:16px 18px; border-top:4px solid var(--mall); }
+.desk-spot { height:0; margin-bottom:-24px; scroll-margin-top:80px; }
 .hub-stage.later { border-top-color:#b9c4d0; }
 .hub-tab { padding:10px 16px; border-radius:10px; font-weight:700; color:var(--ink) !important; text-decoration:none !important; background:#fff; }
 .hub-tab.on { background:var(--mall); color:#fff !important; }
@@ -79,6 +81,15 @@ body { color:var(--ink); font-family:Pretendard,'Pretendard Variable','Malgun Go
 .design-swatch { display:flex; gap:6px; align-items:end; height:46px; padding:8px; border-radius:6px; border:1px solid var(--line); margin-bottom:6px; }
 .design-swatch i { width:22px; height:22px; border-radius:50%; } .design-swatch i:first-child { height:28px; border-radius:4px; flex:1; }
 @media (max-width:1020px) { .design-studio { grid-template-columns:minmax(0,1fr); } .design-panel { order:2; } }
+.make-steps { display:flex; gap:8px; width:100%; overflow-x:auto; padding-bottom:4px; }
+.make-step { flex:1 0 auto; display:flex; align-items:center; gap:8px; justify-content:center; background:#fff; border:1px solid var(--line); border-radius:999px; padding:10px 14px; font:inherit; font-weight:600; color:#475569; cursor:pointer; }
+.make-step:disabled { opacity:.55; cursor:default; } .make-step.now { background:#2563eb; border-color:#2563eb; color:#fff; } .make-step.done { color:#166534; }
+.make-number { font-variant-numeric:tabular-nums; }
+.make-body { display:grid; width:100%; gap:18px; grid-template-columns:minmax(0,1fr) 290px; align-items:start; }
+.make-shop { width:390px; max-width:100%; margin-inline:auto; border:1px solid var(--line); border-radius:22px; padding:18px; background:#fff; }
+.make-photo { aspect-ratio:1; border-radius:14px; background:#eef2f7; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#475569; }
+@media (max-width:760px) { .make-step:not(.now) .make-label { display:none; } .make-step { padding:10px 12px; } }
+@media (max-width:900px) { .make-body { grid-template-columns:minmax(0,1fr); } }
 .money-bar { display:flex; width:100%; height:34px; border-radius:8px; overflow:hidden; gap:2px; }
 .money-bar > div { min-width:3px; }
 .money-key { width:12px; height:12px; border-radius:3px; flex:none; }
@@ -140,7 +151,7 @@ def own_shops() -> int:
     return sum(1 for store in list_stores() if not is_reference(store))
 
 
-class HubScreens(DesignScreens, WorkshopScreens, BrokerScreens, TradeScreens, EasyScreens):
+class HubScreens(DesignScreens, MakeScreens, WorkshopScreens, BrokerScreens, TradeScreens, EasyScreens):
     # ---- menu ---------------------------------------------------------------------------------
 
     def menu(self, path: str, mall_key: str = "") -> None:
@@ -317,10 +328,10 @@ class HubScreens(DesignScreens, WorkshopScreens, BrokerScreens, TradeScreens, Ea
         else:
             self._steady()
             self._path_card(key)
-            self._guide_card(key)
-            self._count_card(key)
             self._live(lambda: (self.autopilot.latest(), self._setup_state(), self._collected()),
                        lambda state, refresh: self._working_mall(mall, state, refresh))
+            self._guide_card(key)
+            self._count_card(key)
         if mall["removable"]:
             async def drop():
                 await self._call(remove_mall, key)
@@ -341,9 +352,10 @@ class HubScreens(DesignScreens, WorkshopScreens, BrokerScreens, TradeScreens, Ea
         self._stage_cards(mall, [
             (mall["stages"][0], gather, True, "/spark"),
             (mall["stages"][1], "자동으로 계산합니다" if get_policy() else "규칙을 정해 주세요", True, "/setup"),
-            (mall["stages"][2], f"올릴 묶음 {waiting}개" if waiting else "아래에서 자동 실행을 누르세요", True, "/spark" if waiting else ""),
+            (mall["stages"][2], f"올릴 묶음 {waiting}개" if waiting else "아래에서 자동 실행을 누르세요", True, "/spark" if waiting else "#desk-run"),
             (mall["stages"][3], "들어온 주문은 쇼피파이에서 봅니다", True, self._orders_link())])
         if not (run and run["status"] in {"RUNNING", "PAUSED"}):
+            self._spot("run")
             self._start_card(refresh)
         if run:
             self._run_card(run, refresh)
@@ -356,6 +368,10 @@ class HubScreens(DesignScreens, WorkshopScreens, BrokerScreens, TradeScreens, Ea
         shops = [row["shop_domain"].removesuffix(".myshopify.com") for row in map(get_connection, ids) if row]
         return f"https://admin.shopify.com/store/{shops[0]}/orders" if len(shops) == 1 else "https://admin.shopify.com"
 
+    def _spot(self, name: str) -> None:
+        """A place the stage cards can jump to."""
+        self.ui.element("div").classes("desk-spot").props(f"id=desk-{name}")
+
     def _stage_cards(self, mall: dict, stages) -> None:
         ui = self.ui
         with ui.element("div").classes("hub-stages").style(f"--mall:{mall['color']}"):
@@ -363,5 +379,7 @@ class HubScreens(DesignScreens, WorkshopScreens, BrokerScreens, TradeScreens, Ea
                 with ui.element("div").classes("hub-stage" + ("" if usable else " later")):
                     ui.label(f"{number}. {label}").classes("text-lg font-bold")
                     ui.label(status).classes("ss-help")
-                    if path:
+                    if callable(path):
+                        ui.button("열기", on_click=path).props("flat dense no-caps").classes("font-bold self-start")
+                    elif path:
                         ui.link("열기", path, new_tab=path.startswith("https://")).classes("font-bold")

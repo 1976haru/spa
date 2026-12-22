@@ -400,13 +400,15 @@ class EasyScreens:
                 ui.label("먼저 얼마를 남길지 정하면 스파크에 넣을 숫자를 알려 드립니다.")
                 ui.button("이익 정하기", on_click=lambda: ui.navigate.to("/setup")).props("outline dense")
             return
-        row = spark_price_numbers(policy)
+        shop = get_app_setting("design_store", "")
+        sourcing = next((store["profile"].get("sourcing") or {} for store in list_stores() if store["store_id"] == shop), {})
+        row = spark_price_numbers(policy, float(sourcing.get("price_min") or 0))
         with ui.row().classes("gap-6 bg-violet-50 rounded-xl p-4 items-end"):
             for label, value in (("마진 퍼센트", f"{row['percent']}%"), ("더하는 금액", f"${row['flat']:.2f}")):
                 with ui.column().classes("gap-0"):
                     ui.label(label).classes("ss-help")
                     ui.label(value).classes("hub-figure")
-            ui.label(f"예: ${row['example_cost']:.0f}짜리는 스파크에서 ${row['example_spark']:.2f}, 이 프로그램의 추천 가격은 ${row['example_ours']:.2f}입니다. 정해 둔 이익보다 덜 남지 않게 맞춘 숫자입니다.").classes("ss-help").style("max-width:420px")
+            ui.label(f"예: ${row['example_cost']:.0f}짜리는 스파크에서 ${row['example_spark']:.2f}, 이 프로그램의 추천 가격은 ${row['example_ours']:.2f}입니다. " + (f"아마존 가격이 ${row['cheapest']:.0f} 이상인 상품에서 " if row["cheapest"] else "") + "정해 둔 이익보다 덜 남지 않게 맞춘 숫자입니다.").classes("ss-help").style("max-width:420px")
 
     def _spark_steps(self) -> None:
         ui = self.ui

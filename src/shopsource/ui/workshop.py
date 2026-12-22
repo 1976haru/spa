@@ -16,6 +16,12 @@ PANEL = "w-full gap-1 bg-slate-100 rounded-xl p-4"
 ENGLISH, DOLLARS = {"shopee", "shopify"}, {"shopify"}
 
 
+def _after(state: dict) -> list[str]:
+    """The next two steps after the one to do now."""
+    left = [row["step"].title for week in state["weeks"] for row in week["steps"] if not row["done"] and not row["now"]]
+    return left[:2]
+
+
 class WorkshopScreens:
     """Mixed into the hub; uses its ``ui``, ``trade``, ``_call``, ``_error``, ``_findings``, ``_count_card`` and ``_window_dialog``."""
 
@@ -34,17 +40,20 @@ class WorkshopScreens:
             board.clear()
             with board:
                 with ui.row().classes("w-full items-center justify-between gap-3"):
-                    ui.label("강의처럼 차례로 따라 하기").classes("ss-card-title")
+                    ui.label("이 순서대로 하면 됩니다").classes("ss-card-title")
                     ui.label(f"{state['total']}단계 중 {state['done']}단계 끝냄").classes("ss-help")
                 ui.linear_progress(value=state["done"] / state["total"], show_value=False).props("rounded size=8px")
                 if state["now"]:
-                    with ui.column().classes("w-full gap-2 bg-slate-100 rounded-xl p-4"):
-                        ui.label("지금 할 단계").classes("ss-help")
+                    with ui.column().classes("w-full gap-2 bg-blue-50 rounded-xl p-5"):
+                        ui.label("지금 할 일").classes("ss-help")
                         ui.label(state["now"].title).classes("text-lg font-bold")
                         ui.label(state["now"].how)
                         with ui.row().classes("gap-3 flex-wrap"):
                             self._step_button(mall, state["now"], True)
                             ui.button("했어요", on_click=lambda: tick(state["now"].key, True), icon="done").props("outline")
+                    after = _after(state)
+                    if after:
+                        ui.label("그다음은 " + ", ".join(f"‘{title}’" for title in after) + " 순서입니다.").classes("ss-help")
                 else:
                     ui.label("모두 끝냈습니다. 이제 일주일에 한 번 성적을 보고 하나씩 고치세요.").classes("text-lg font-bold")
                     ui.button("성적 진단 열기", on_click=lambda: self._tool("check", mall)).props("color=primary unelevated").classes("self-start")
@@ -81,7 +90,7 @@ class WorkshopScreens:
         elif step.fact == "mail_order":
             ui.button("신고번호 적기", on_click=lambda: self._papers_dialog(mall), icon="edit_note").props(look)
         elif step.path:
-            ui.button("하러 가기", on_click=lambda: ui.navigate.to(step.path), icon="arrow_forward").props(look)
+            ui.button("시작하기" if step.key == "make" else "하러 가기", on_click=lambda: ui.navigate.to(step.path), icon="arrow_forward").props(look)
 
     def _papers_dialog(self, mall: str) -> None:
         dialog, card = self._window_dialog("판매자 정보", 820)
@@ -200,9 +209,14 @@ class WorkshopScreens:
                         ui.notify("쓸 말을 골라 주세요.", type="warning")
                         return
                     self._keep(mall, words=words)
+                    taker = getattr(self, "_words_taker", None)
+                    if taker:  # the product being made takes them
+                        taker(words)
+                        self._tool_dialog.close()
+                        return
                     self._tool("names", mall)
 
-                ui.button("고른 말로 상품 이름 만들기", on_click=keep, icon="title").props("color=primary unelevated")
+                ui.button("고른 말 쓰기", on_click=keep, icon="title").props("color=primary unelevated")
 
         async def paste():
             words = await self._call(workshop.words_from_text, table.value or "")

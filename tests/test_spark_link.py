@@ -98,11 +98,12 @@ def test_sourcing_list_is_what_spark_reads(world):
         spark_link.sourcing_list("101", 0, db)
 
 
+@pytest.mark.parametrize("cheapest", [0, 15])
 @pytest.mark.parametrize("change", [{}, {"margin_percent": 35}, {"min_profit": 0, "extra_cost": 3}])
-def test_spark_numbers_never_earn_less(change):
+def test_spark_numbers_never_earn_less(change, cheapest):
     policy = {**DEFAULT_POLICIES["USD"], **change}
-    row = spark_link.spark_price_numbers(policy)
-    for cost in (5, 12.5, 30, 80, 250):
+    row = spark_link.spark_price_numbers(policy, cheapest)
+    for cost in (value for value in (5, 12.5, 30, 80, 250) if value >= cheapest):
         price = cost * (1 + row["percent"] / 100) + row["flat"]
         assert estimate_profit(cost, price, policy) >= policy["min_profit"] - 0.01
         assert price >= compute_price(cost, policy) - 1

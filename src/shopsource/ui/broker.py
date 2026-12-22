@@ -58,7 +58,8 @@ class BrokerScreens(PlanScreens):
         with self._broker_board:
             self._stage_cards(self._broker_mall, list(zip(self._broker_mall["stages"], (
                 f"업체 {numbers['companies']}곳, 상품 {numbers['offers']}개", f"인플루언서 {numbers['influencers']}명",
-                f"진행 {numbers['open']}건, 판매 중 {numbers['selling']}건", f"끝낸 공동구매 {numbers['done']}건"), (True,) * 4, ("",) * 4)))
+                f"진행 {numbers['open']}건, 판매 중 {numbers['selling']}건", f"끝낸 공동구매 {numbers['done']}건"), (True,) * 4,
+                [lambda place=place: self._go(place) for place in ("companies", "influencers", "deals", "money")])))
             if not numbers["agreed"]:
                 self._starter_card()
             if not all(step["done"] for step in steps):

@@ -88,6 +88,11 @@ def seller_findings(kind: str, licences: dict) -> list[Finding]:
     return found
 
 
+# What our own page draft leaves open.  Only these exact blanks stop a listing, so an operator's own [당일발송] is fine.
+PAGE_BLANKS = ("[누가 쓸지]", "[사실인 장점 하나]", "[우리 상품은 어떤지 확인한 사실만 적기]", "[크기, 무게, 개수]", "[맞지 않는 경우 한 가지]", "[주문 뒤 며칠]",
+               "[who will use it]", "[one true reason to buy]", "[size and quantity]")
+
+
 def goods_findings(goods: dict, channel: str = "", licences: dict | None = None, db=None) -> list[Finding]:
     extra, kind = goods["extra"], goods["kind"]
     food = kind in (HEALTH, FARM)
@@ -99,6 +104,8 @@ def goods_findings(goods: dict, channel: str = "", licences: dict | None = None,
 
     need(goods["cost"], "공급가를 넣어 주세요.")
     need(goods["images"], "사진을 한 장 이상 넣어 주세요.")
+    blanks = [blank for blank in PAGE_BLANKS if blank in (goods.get("description") or "")]
+    need(not blanks, "상세페이지에서 아직 비어 있는 곳을 채우거나 지워 주세요: " + ", ".join(blanks))
     need(len(goods["name"]) <= 100, "상품 이름은 100자까지만 됩니다.")
     need(sellable(goods), "팔 수 있는 재고가 없습니다.")
     need(extra.get("origin"), "원산지를 적어 주세요." if food else "원산지나 제조국을 적어 주세요.")

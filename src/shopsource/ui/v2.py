@@ -79,6 +79,7 @@ from .production_control_center import (GATE_ACTION_REGISTRY, gate_board_rows,
 NAV_ITEMS = [
     ("/", "storefront", "상점가"),
     ("/mall/{key}", "store", "쇼핑몰"),
+    ("/make/{key}", "add_box", "상품 만들기"),
     ("/design", "palette", "샵 디자인"),
     ("/shops", "storefront", "샵 목록"),
     ("/spark", "outbox", "스파크센터"),
@@ -285,10 +286,16 @@ class OperatorUI:
             if path == "/mall/{key}":
                 self.ui.page(path)(self._mall_page)
                 continue
+            if path == "/make/{key}":
+                self.ui.page(path)(self._make_page)
+                continue
             self.ui.page(path)(lambda path=path, title=title: self._page(path, title))
 
     def _mall_page(self, key: str):
         self._page("/mall/{key}", "쇼핑몰", mall_key=key)
+
+    def _make_page(self, key: str) -> None:
+        self._page("/make/{key}", "상품 만들기", mall_key=key)
 
     def _page(self, path: str, title: str, mall_key: str = ""):
         ui = self.ui
@@ -304,7 +311,7 @@ class OperatorUI:
         ui.colors(primary="#2563eb", secondary="#475569", accent="#14b8a6",
                   positive="#16a34a", negative="#dc2626", warning="#d97706")
         ui.query("body").classes("hub-page ss-comfortable")
-        simple = path in {"/", "/mall/{key}", "/design", "/shops", "/spark", "/setup", "/goods", "/orders", "/tools"}  # these screens cover every shop at once
+        simple = path in {"/", "/mall/{key}", "/make/{key}", "/design", "/shops", "/spark", "/setup", "/goods", "/orders", "/tools"}  # these screens cover every shop at once
         drawer = ui.left_drawer(value=None).classes("bg-white gap-1 p-4").props("width=264 breakpoint=900 bordered")
         with drawer:
             hub.menu(path, mall_key)
@@ -330,6 +337,7 @@ class OperatorUI:
             elif path == "/source-safety": self._source_safety()
             elif path == "/": hub.home()
             elif path == "/mall/{key}": hub.mall(mall_key)
+            elif path == "/make/{key}": hub.make(mall_key)
             elif path in {"/design", "/shops", "/spark"}:
                 hub.mall_header(next(mall for mall in list_malls() if mall["key"] == DEFAULT_CHANNEL), path)
                 {"/design": hub.design, "/shops": hub.shops, "/spark": hub.spark}[path]()
