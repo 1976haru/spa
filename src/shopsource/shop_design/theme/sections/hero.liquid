@@ -1,0 +1,68 @@
+{%- liquid
+  assign layout = settings.hero_layout
+  assign tiles = 4
+  if layout == 'editorial'
+    assign tiles = 3
+  endif
+-%}
+{%- capture photo -%}
+  {%- if section.settings.image -%}
+    {{ section.settings.image | image_url: width: 2000 | image_tag: loading: 'eager', fetchpriority: 'high', alt: section.settings.image.alt, sizes: '100vw' }}
+  {%- elsif section.settings.image_file != blank -%}
+    <img src="{{ section.settings.image_file | asset_url }}" alt="" width="1600" height="1000" fetchpriority="high">
+  {%- endif -%}
+{%- endcapture -%}
+{%- assign photo = photo | strip -%}
+<section class="hero{% if photo != blank %} has-photo{% endif %}">
+  {%- if layout == 'banner' and photo != blank -%}<div class="hero-cover">{{ photo }}</div>{%- endif -%}
+  <div class="wrap hero-row">
+    <div class="hero-text">
+      <h1>{{ section.settings.title | escape }}</h1>
+      <p>{{ section.settings.text | escape }}</p>
+      <a class="button" href="{{ section.settings.link | default: routes.all_products_collection_url }}">{{ section.settings.button | escape }}</a>
+      {%- if section.settings.note != blank %}<p class="hero-note">{% render 'icon', name: 'local_shipping' %}{{ section.settings.note | escape }}</p>{% endif -%}
+    </div>
+    {%- if layout != 'banner' and photo != blank -%}
+      <div class="hero-photo">{{ photo }}</div>
+    {%- else -%}
+      <div class="hero-tiles" data-count="{{ section.blocks.size | at_most: tiles }}">
+        {%- for block in section.blocks limit: tiles -%}
+          {%- assign category = collections[block.settings.handle] -%}
+          {%- capture link -%}{%- if category.products_count > 0 -%}{{ category.url }}{%- else -%}{{ routes.search_url }}?type=product&q={{ block.settings.phrase | url_encode }}{%- endif -%}{%- endcapture -%}
+          <a class="tile" href="{{ link }}" {{ block.shopify_attributes }}>
+            {% render 'category-art', collection: category, icon: block.settings.icon, title: block.settings.title %}
+            <span class="tile-name">{{ block.settings.title | escape }}</span>
+          </a>
+        {%- endfor -%}
+      </div>
+    {%- endif -%}
+  </div>
+</section>
+{% schema %}
+{
+  "name": "Hero",
+  "settings": [
+    { "type": "text", "id": "title", "label": "Headline" },
+    { "type": "textarea", "id": "text", "label": "Text" },
+    { "type": "text", "id": "button", "label": "Button", "default": "Shop all" },
+    { "type": "url", "id": "link", "label": "Button link" },
+    { "type": "text", "id": "note", "label": "Note under the button" },
+    { "type": "image_picker", "id": "image", "label": "Photo" },
+    { "type": "text", "id": "image_file", "label": "Photo file in assets" }
+  ],
+  "blocks": [
+    {
+      "type": "category",
+      "name": "Category tile",
+      "settings": [
+        { "type": "text", "id": "title", "label": "Title" },
+        { "type": "text", "id": "handle", "label": "Collection handle" },
+        { "type": "text", "id": "phrase", "label": "Search words" },
+        { "type": "text", "id": "icon", "label": "Icon" }
+      ]
+    }
+  ],
+  "max_blocks": 8,
+  "presets": [{ "name": "Hero" }]
+}
+{% endschema %}

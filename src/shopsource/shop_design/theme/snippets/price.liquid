@@ -1,0 +1,12 @@
+{%- liquid
+  assign now = product.price
+  assign was = product.compare_at_price
+  if variant
+    assign now = variant.price
+    assign was = variant.compare_at_price
+  endif
+-%}
+<p class="price">
+  <span>{% if product.price_varies and variant == nil %}From {% endif %}{{ now | money }}</span>
+  {%- if was > now %} <s>{{ was | money }}</s>{% endif -%}
+</p>

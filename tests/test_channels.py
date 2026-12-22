@@ -81,10 +81,10 @@ def test_the_banner_shows_the_most_urgent_thing():
     run = lambda status="RUNNING", **counts: {"status": status, "counts": counts, "total": 3, "remaining": 2,
                                              "extension_needed": False, "estimated_minutes": 90}
     path = lambda *args: next_step(*args).path
-    assert path(None, {"price": False, "chrome": False}, 0) == "/setup"
-    assert path(None, ready, 0) == "/shops"
+    assert path(None, {"price": False, "chrome": False}, 0) == "/design" and path(None, {"price": False, "chrome": False}, 1) == "/setup"
+    assert path(None, ready, 0) == "/design"
     assert path(None, ready, 3) == "/mall/shopify"
-    assert "크롬" in next_step(None, {"price": True, "chrome": False}, 3).title
+    assert path(None, {"price": True, "chrome": False}, 3) == "/spark" and path(None, {"price": True, "chrome": False, "collected": True}, 3) == "/mall/shopify"
     assert "사람인지" in next_step(run(NEEDS_USER=1, UPLOAD_NEEDED=1), ready, 3).title
     assert path(run("FINISHED", UPLOAD_NEEDED=2), ready, 3) == "/spark"
     assert path(None, ready, 3, {"alerts": 1, "orders": {}}) == "/orders"

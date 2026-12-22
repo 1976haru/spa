@@ -1,0 +1,16 @@
+<section class="wrap listing">
+  <h1>Categories</h1>
+  <div class="category-grid">
+    {%- for item in collections -%}
+      {%- if item.products_count > 0 -%}
+        <a class="category" href="{{ item.url }}">
+          <span class="category-photo">{% render 'category-art', collection: item, icon: 'category', title: item.title %}</span>
+          <span class="category-name">{{ item.title | escape }}{% render 'icon', name: 'chevron_right' %}</span>
+        </a>
+      {%- endif -%}
+    {%- endfor -%}
+  </div>
+</section>
+{% schema %}
+{ "name": "Collections", "settings": [] }
+{% endschema %}

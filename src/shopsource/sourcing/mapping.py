@@ -16,7 +16,7 @@ BROWSER_CAPTURE_TO_SPARK_CAPABILITY = "BROWSER_CAPTURE_TO_SPARK_MAPPING_UNVERIFI
 # participate in item enumeration; the selected directory's basename is used
 # as an ID under Spark's own storage/datasets root.
 SPARK_DESKTOP_LOADER_CONTRACT = {
-    "app_version": "1.0.3",
+    "app_version": "1.0.4",
     "selected_folder_handling": "use_basename_as_storage_id",
     "dataset_storage_relative_path": "storage/datasets/<storage_id>",
     "dataset_item_filename_pattern": "{index:09}.json",
@@ -99,7 +99,8 @@ def keepa_to_canonical(raw: dict) -> dict:
         "rating": rating,
         "reviewCount": reviews,
         "options": raw.get("variationCSV") or {},
-        "quantity": raw.get("packageQuantity"),
+        # ``packageQuantity`` is items per box, not stock. A current offer price means one can be bought.
+        "quantity": 1 if keepa_price(raw) else 0,
         "_sourceUrl": "keepa:product",
         "_collectedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "_sourceKind": "KEEPA",
@@ -177,9 +178,20 @@ def browser_capture_to_spark_payload(canonical: dict) -> dict:
         "options": options,
         "_sourceUrl": source_url,
         "_listPage": list_page,
+        "quantity": spark_quantity(canonical),
         "_collectedAt": normalize_spark_collected_at(collected_at),
     })
     return mapped
+
+
+def spark_quantity(canonical: dict) -> int | float | None:
+    """Spark uploads a product without a quantity as sold out, and counts a buyable page as 1 itself."""
+    amount, seen = canonical.get("quantity"), canonical.get("sourceAvailability")
+    if seen == "OUT_OF_STOCK":
+        return 0
+    if amount is None and seen in {"IN_STOCK", "LIMITED"}:
+        return 1
+    return amount
 
 
 def normalize_spark_collected_at(value) -> int:

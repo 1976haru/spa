@@ -1,0 +1,28 @@
+<section class="promises">
+  <ul class="wrap">
+    {%- for block in section.blocks -%}
+      <li {{ block.shopify_attributes }}>
+        {% render 'icon', name: block.settings.icon %}
+        <div><strong>{{ block.settings.title | escape }}</strong><span>{{ block.settings.text | escape }}</span></div>
+      </li>
+    {%- endfor -%}
+  </ul>
+</section>
+{% schema %}
+{
+  "name": "Promises",
+  "blocks": [
+    {
+      "type": "promise",
+      "name": "Promise",
+      "settings": [
+        { "type": "text", "id": "icon", "label": "Icon" },
+        { "type": "text", "id": "title", "label": "Title" },
+        { "type": "text", "id": "text", "label": "Text" }
+      ]
+    }
+  ],
+  "max_blocks": 4,
+  "presets": [{ "name": "Promises" }]
+}
+{% endschema %}

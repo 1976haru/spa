@@ -285,3 +285,15 @@ ShopSource ready package
 Desktop package staging, Spark Desktop load verification, Spark Center Portal package verification, Shopify upload verification은 서로 독립 상태다. Staging이나 hash 성공은 Desktop load 성공이 아니며, 사용자의 명시적 5/5 확인 전에 `spark_desktop_roundtrip_verified=false`를 유지한다. Spark Center Portal은 별도 계약이므로 `portal_package_verified=false`를 유지한다.
 
 과거 기록의 `TEST_5ITEMS_20260929_192255`는 현재 환경에서 `%APPDATA%\spark\storage\datasets\TEST_5ITEMS_20260929_192255`로 확인되었다. 따라서 과거 5/5 기록은 internal datasets root에 있던 test dataset을 선택한 것과 부합하며, 외부 D: ready 폴더가 import되었다는 의미가 아니다.
+
+## 10. Spark Desktop v1.0.4 확인 (2026-12-23)
+
+설치 파일을 실행하지 않고 읽어서 확인한 내용이다. 로그인한 상태의 실제 업로드는 아직 확인하지 않았다.
+
+- `storage/datasets` 아래의 폴더를 스스로 모두 보여 준다. 화면에는 폴더 이름과 상품 수만 나오므로, 넣을 때 이름을 `날짜-시각_샵이름_상품수`로 짓는다(`spark_link.dataset_name`).
+- 판매가는 `아마존 가격 + 가격 × 마진% + 더하는 금액`이다. 우리 가격 규칙보다 덜 남지 않는 두 숫자를 `/spark` 화면에서 알려 준다(`spark_price_numbers`).
+- `quantity`가 없거나 0이면 거르기에서 빠지거나 품절로 올라간다. 재고가 있다고 확인된 페이지는 스파크와 같이 1로 넣고, 확인하지 못한 상품은 비워 둔 채 개수를 알린다. Keepa의 `packageQuantity`는 재고가 아니다.
+- 소싱 리스트는 쉼표로만 나누는 CSV다. 링크 왼쪽 칸이 분류, `max` 칸이 링크마다 모을 수다(`sourcing_list`).
+- 스파크가 모은 폴더는 읽기만 해서 가져온다(`bring_in`). 스파크의 다른 저장소, 서버, 로그인은 쓰지 않는다.
+
+`/spark` 화면의 순서: 소싱 목록 받기, 스파크가 모은 상품 가져오기, 자동 실행으로 고르기, 스파크에서 올리기.

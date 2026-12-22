@@ -21,7 +21,7 @@ def main() -> int:
         if subprocess.run([sys.executable, "-m", "venv", str(ROOT / ".venv")], cwd=ROOT).returncode:
             print("준비하지 못했습니다. 이 폴더에 쓸 수 있는지 확인하고 다시 실행하세요.")
             return 1
-    ready = subprocess.run([str(PYTHON), "-c", "import shopsource, nicegui, PIL, rapidfuzz, keyring, bcrypt, openpyxl"],
+    ready = subprocess.run([str(PYTHON), "-c", "import shopsource, nicegui, PIL, rapidfuzz, keyring, bcrypt, openpyxl, liquid"],
                            cwd=ROOT, capture_output=True).returncode == 0
     if not ready:
         print("필요한 프로그램을 내려받는 중입니다.", flush=True)

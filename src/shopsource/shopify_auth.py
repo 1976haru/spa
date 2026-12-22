@@ -246,6 +246,8 @@ def _set_expiry(db, store_id, expires_at, scope):
 def credential_present(store_id: str, *, db=None, auth_mode: str | None = None) -> bool:
     connection = _connection(db, store_id) or {}
     mode = auth_mode or connection.get("auth_mode") or LEGACY_ADMIN_TOKEN
+    if mode == "SHOPIFY_CLI":  # the CLI keeps the sign-in; a request says when it has run out
+        return True
     if mode == DEV_DASHBOARD_CLIENT_CREDENTIALS:
         profile_id = connection.get("app_profile_id")
         return (get_profile_credentials(profile_id) is not None if profile_id else get_dev_credentials(store_id) is not None)

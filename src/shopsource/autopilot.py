@@ -61,7 +61,8 @@ class Autopilot:
     # ---- starting and controlling a run -------------------------------------------------
 
     def start(self, store_ids: list[str], *, route: str = SPARK, products_per_shop: int = 30,
-              copy_to_spark: bool = False, unique_products: bool = True, upload_confirmed: bool = False) -> dict:
+              copy_to_spark: bool = False, unique_products: bool = True, upload_confirmed: bool = False,
+              collect: bool = True) -> dict:
         stores = list(dict.fromkeys(str(value) for value in store_ids))
         if not stores:
             raise ValueError("실행할 샵을 1개 이상 고르세요.")
@@ -80,7 +81,7 @@ class Autopilot:
             if missing:
                 raise ValueError("먼저 판매가 규칙을 저장하세요.")
         options = {"route": route, "products_per_shop": limit, "copy_to_spark": bool(copy_to_spark),
-                   "unique_products": bool(unique_products), "upload_confirmed": bool(upload_confirmed)}
+                   "unique_products": bool(unique_products), "upload_confirmed": bool(upload_confirmed), "collect": bool(collect)}
         run_id, now = "AP_" + secrets.token_hex(8), utc_now()
         with _LOCK, connect(self.db) as con:
             con.execute("BEGIN IMMEDIATE")
@@ -225,7 +226,7 @@ class Autopilot:
         classify_store(store_id, self.db)
         products, reasons = self._sellable(store_id, options)
         wanted = options["products_per_shop"]
-        if len(products) < wanted and not row["collected"]:
+        if len(products) < wanted and not row["collected"] and options.get("collect", True):
             if not may_collect:
                 self._update(row, needs_collection=1, message="아마존 수집 차례를 기다리고 있습니다.")
                 return True

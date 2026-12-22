@@ -18,6 +18,7 @@ from ..trade import broker
 from ..trade import store as trade_store
 from ..trade.guides import WORDS, in_order, rows
 from .broker import BrokerScreens
+from .design import DesignScreens
 from .easy import EasyScreens, duration_text, is_reference
 from .trade import KIND_OF, TradeScreens
 from .v2_service import list_stores
@@ -67,6 +68,17 @@ body { color:var(--ink); font-family:Pretendard,'Pretendard Variable','Malgun Go
 .hub-tab { padding:10px 16px; border-radius:10px; font-weight:700; color:var(--ink) !important; text-decoration:none !important; background:#fff; }
 .hub-tab.on { background:var(--mall); color:#fff !important; }
 .hub-plain .q-card { box-shadow:none; border:1px solid var(--line); border-radius:14px; }
+.design-studio { display:grid; width:100%; gap:18px; grid-template-columns:340px minmax(0,1fr); align-items:start; }
+.design-panel { min-width:0; }
+.design-window { width:100%; height:760px; background:#fff; border:1px solid var(--line); border-radius:12px; overflow:hidden; container-type:inline-size; }
+.design-window iframe { border:0; display:block; width:1240px; --fit:tan(atan2(100cqw,1240px)); height:calc(760px / var(--fit)); transform:scale(var(--fit)); transform-origin:0 0; }
+.design-window.phone { width:390px; max-width:100%; margin-inline:auto; }
+.design-window.phone iframe { width:100% !important; height:100% !important; transform:none !important; }
+.design-look { text-align:left; background:#fff; border:2px solid var(--line); border-radius:10px; padding:8px; cursor:pointer; font:inherit; color:inherit; }
+.design-look[aria-pressed=true] { border-color:#2563eb; background:#eff5ff; }
+.design-swatch { display:flex; gap:6px; align-items:end; height:46px; padding:8px; border-radius:6px; border:1px solid var(--line); margin-bottom:6px; }
+.design-swatch i { width:22px; height:22px; border-radius:50%; } .design-swatch i:first-child { height:28px; border-radius:4px; flex:1; }
+@media (max-width:1020px) { .design-studio { grid-template-columns:minmax(0,1fr); } .design-panel { order:2; } }
 .money-bar { display:flex; width:100%; height:34px; border-radius:8px; overflow:hidden; gap:2px; }
 .money-bar > div { min-width:3px; }
 .money-key { width:12px; height:12px; border-radius:3px; flex:none; }
@@ -77,7 +89,7 @@ body { color:var(--ink); font-family:Pretendard,'Pretendard Variable','Malgun Go
 """
 
 # Mall menu entries whose page is one of the older shared screens.
-SHOPIFY_TABS = (("/mall/shopify", "자동 실행"), ("/shops", "내 샵"), ("/spark", "스파크센터"))
+SHOPIFY_TABS = (("/design", "1. 샵 디자인"), ("/mall/shopify", "2. 아마존 소싱"), ("/spark", "3. 스파크센터"), ("/shops", "샵 목록"))
 
 
 @dataclass(frozen=True)
@@ -102,10 +114,10 @@ def next_step(run: dict | None, setup: dict, shops: int, trade: dict | None = No
     urgent = (trade.get("broker") or {}).get("urgent") if trade else None
     if urgent:
         return NextStep(f"공동구매: {urgent['text']}", f"{urgent['title']} · {urgent['why']}", "공동구매 열기", "/mall/ai_group")
+    if not shops:
+        return NextStep("첫 샵을 만들어 주세요", "팔고 싶은 분야만 고르면 샵 화면이 바로 그려집니다. 가입하지 않아도 됩니다.", "내 샵 만들기", "/design")
     if not setup["price"]:
         return NextStep("얼마를 남길지 정해 주세요", "한 번만 정하면 모든 상품 가격이 자동으로 계산됩니다.", "이익 정하기", "/setup")
-    if not shops:
-        return NextStep("첫 샵을 만들어 주세요", "팔고 싶은 분야만 고르면 이름과 디자인까지 정해집니다.", "샵 만들기", "/shops")
     if active and run["extension_needed"]:
         return NextStep("크롬을 켜 주세요", "크롬 확장 프로그램이 있어야 상품을 계속 모읍니다.", "크롬 연결 확인", "/setup")
     if active and run["status"] == "PAUSED":
@@ -115,8 +127,8 @@ def next_step(run: dict | None, setup: dict, shops: int, trade: dict | None = No
     if active:
         left = f"약 {duration_text(run['estimated_minutes'])} 남았습니다." if run["estimated_minutes"] else "곧 끝납니다."
         return NextStep(f"샵 {run['total']}개 중 {run['total'] - run['remaining']}개를 끝냈습니다", left + " 프로그램과 크롬을 켜 두세요.", "진행 보기", "/mall/shopify")
-    if not setup["chrome"]:
-        return NextStep("크롬을 연결해 주세요", "상품을 자동으로 모으려면 한 번 연결해야 합니다.", "크롬 연결하기", "/setup")
+    if not setup["chrome"] and not setup.get("collected"):
+        return NextStep("아마존 상품을 모아 주세요", "스파크에 넣을 소싱 목록을 만들어 드리고, 모은 상품을 가져옵니다.", "상품 모으러 가기", "/spark")
     return NextStep(f"샵 {shops}개가 시작을 기다립니다", "버튼 한 번으로 상품 모으기부터 올릴 준비까지 합니다.", "자동 실행하러 가기", "/mall/shopify")
 
 
@@ -128,12 +140,12 @@ def own_shops() -> int:
     return sum(1 for store in list_stores() if not is_reference(store))
 
 
-class HubScreens(WorkshopScreens, BrokerScreens, TradeScreens, EasyScreens):
+class HubScreens(DesignScreens, WorkshopScreens, BrokerScreens, TradeScreens, EasyScreens):
     # ---- menu ---------------------------------------------------------------------------------
 
     def menu(self, path: str, mall_key: str = "") -> None:
         ui = self.ui
-        current = mall_key or (DEFAULT_CHANNEL if path in {"/shops", "/spark"} else "")
+        current = mall_key or (DEFAULT_CHANNEL if path in {"/design", "/shops", "/spark"} else "")
         self._menu_link("/", "상점가", path == "/", icon="storefront")
         ui.label("쇼핑몰").classes("ss-help px-3 pt-4 pb-1")
         for mall in list_malls():
@@ -327,14 +339,22 @@ class HubScreens(WorkshopScreens, BrokerScreens, TradeScreens, EasyScreens):
         waiting = counts.get(UPLOAD_NEEDED, 0)
         gather = "지금 모으는 중입니다" if counts.get(COLLECTING) else f"{collected}개 모았습니다"
         self._stage_cards(mall, [
-            (mall["stages"][0], gather if setup["chrome"] or collected else "크롬 연결이 필요합니다", True, "" if setup["chrome"] else "/setup"),
+            (mall["stages"][0], gather, True, "/spark"),
             (mall["stages"][1], "자동으로 계산합니다" if get_policy() else "규칙을 정해 주세요", True, "/setup"),
-            (mall["stages"][2], f"올릴 묶음 {waiting}개" if waiting else "올릴 묶음이 없습니다", True, "/spark" if waiting else ""),
-            (mall["stages"][3], "기능을 만들어야 합니다", False, "")])
+            (mall["stages"][2], f"올릴 묶음 {waiting}개" if waiting else "아래에서 자동 실행을 누르세요", True, "/spark" if waiting else ""),
+            (mall["stages"][3], "들어온 주문은 쇼피파이에서 봅니다", True, self._orders_link())])
         if not (run and run["status"] in {"RUNNING", "PAUSED"}):
             self._start_card(refresh)
         if run:
             self._run_card(run, refresh)
+
+    @staticmethod
+    def _orders_link() -> str:
+        from ..shopify_collections import get_connection
+        with connect() as con:
+            ids = [row["store_id"] for row in con.execute("SELECT store_id FROM stores WHERE enabled=1")]
+        shops = [row["shop_domain"].removesuffix(".myshopify.com") for row in map(get_connection, ids) if row]
+        return f"https://admin.shopify.com/store/{shops[0]}/orders" if len(shops) == 1 else "https://admin.shopify.com"
 
     def _stage_cards(self, mall: dict, stages) -> None:
         ui = self.ui
@@ -344,4 +364,4 @@ class HubScreens(WorkshopScreens, BrokerScreens, TradeScreens, EasyScreens):
                     ui.label(f"{number}. {label}").classes("text-lg font-bold")
                     ui.label(status).classes("ss-help")
                     if path:
-                        ui.link("열기", path).classes("font-bold")
+                        ui.link("열기", path, new_tab=path.startswith("https://")).classes("font-bold")

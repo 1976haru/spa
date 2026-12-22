@@ -1,0 +1,18 @@
+<section class="story">
+  <div class="wrap">
+    <h2>{{ section.settings.title | escape }}</h2>
+    <p>{{ section.settings.text | escape }}</p>
+    {%- assign about = pages['about-us'] -%}
+    {%- if about.url != blank %}<a class="more" href="{{ about.url }}">Read about us</a>{% endif -%}
+  </div>
+</section>
+{% schema %}
+{
+  "name": "Story",
+  "settings": [
+    { "type": "text", "id": "title", "label": "Title" },
+    { "type": "textarea", "id": "text", "label": "Text" }
+  ],
+  "presets": [{ "name": "Story" }]
+}
+{% endschema %}

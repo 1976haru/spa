@@ -1,0 +1,76 @@
+{%- assign current = product.selected_or_first_available_variant -%}
+<section class="wrap product" data-product>
+  <div class="gallery">
+    {%- if product.images.size > 0 -%}
+      <div class="gallery-main">
+        {%- assign first = current.featured_image | default: product.featured_image -%}
+        {{ first | image_url: width: 1200 | image_tag: loading: 'eager', fetchpriority: 'high', sizes: '(min-width: 990px) 50vw, 100vw', data-main: 'true' }}
+      </div>
+      {%- if product.images.size > 1 -%}
+        <div class="thumbs">
+          {%- for image in product.images limit: 8 -%}
+            <button type="button" data-photo="{{ image | image_url: width: 1200 }}" aria-label="Show photo {{ forloop.index }}">{{ image | image_url: width: 160 | image_tag: loading: 'lazy', alt: '' }}</button>
+          {%- endfor -%}
+        </div>
+      {%- endif -%}
+    {%- else -%}
+      <div class="gallery-main"><span class="drawn">{% render 'icon', name: 'inventory_2' %}</span></div>
+    {%- endif -%}
+  </div>
+  <div class="buy">
+    <h1>{{ product.title | escape }}</h1>
+    {%- if product.metafields.reviews.rating_count.value > 0 -%}
+      <p class="stars">{% render 'icon', name: 'star' %}{{ product.metafields.reviews.rating.value.rating }} ({{ product.metafields.reviews.rating_count.value }} reviews)</p>
+    {%- endif -%}
+    <div data-price>{% render 'price', product: product, variant: current %}</div>
+    {%- if section.settings.shipping != blank %}<p class="ship-line">{% render 'icon', name: 'local_shipping' %}{{ section.settings.shipping | escape }}</p>{% endif -%}
+    {%- form 'product', product, class: 'buy-form' -%}
+      <input type="hidden" name="id" value="{{ current.id }}" data-variant>
+      {%- unless product.has_only_default_variant -%}
+        {%- for option in product.options_with_values -%}
+          <label class="field"><span>{{ option.name | escape }}</span>
+            <select data-option="{{ forloop.index0 }}">
+              {%- for value in option.values -%}<option value="{{ value | escape }}"{% if option.selected_value == value %} selected{% endif %}>{{ value | escape }}</option>{%- endfor -%}
+            </select>
+          </label>
+        {%- endfor -%}
+        <script type="application/json" data-variants>{{ product.variants | json }}</script>
+      {%- endunless -%}
+      <div class="buy-row">
+        <label class="quantity"><span class="hidden">Quantity</span>
+          <button type="button" data-step="-1" aria-label="One less">{% render 'icon', name: 'remove' %}</button>
+          <input type="number" name="quantity" value="1" min="1" inputmode="numeric">
+          <button type="button" data-step="1" aria-label="One more">{% render 'icon', name: 'add' %}</button>
+        </label>
+        <button class="button button-wide" type="submit" name="add" data-add{% unless current.available %} disabled{% endunless %}>{% if current.available %}Add to cart{% else %}Sold out{% endif %}</button>
+      </div>
+      {{ form | payment_button }}
+      {%- if form.errors %}<p class="error">{{ form.errors.messages.first }}</p>{% endif -%}
+    {%- endform -%}
+    <ul class="facts">
+      {%- for block in section.blocks -%}
+        <li {{ block.shopify_attributes }}>{% render 'icon', name: block.settings.icon %}<span>{{ block.settings.text | escape }}</span></li>
+      {%- endfor -%}
+    </ul>
+    <div class="description rte">{{ product.description }}</div>
+  </div>
+</section>
+<div class="sticky-buy" data-sticky hidden><span>{{ product.title | truncate: 40 | escape }}</span><button class="button" type="button" data-sticky-add>Add to cart</button></div>
+<script type="application/ld+json">{{ product | structured_data }}</script>
+{% schema %}
+{
+  "name": "Product",
+  "settings": [{ "type": "text", "id": "shipping", "label": "Shipping line under the price" }],
+  "blocks": [
+    {
+      "type": "fact",
+      "name": "Fact",
+      "settings": [
+        { "type": "text", "id": "icon", "label": "Icon" },
+        { "type": "text", "id": "text", "label": "Text" }
+      ]
+    }
+  ],
+  "max_blocks": 6
+}
+{% endschema %}

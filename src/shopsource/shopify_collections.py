@@ -29,6 +29,7 @@ FILE_SCOPES = {"write_files"}
 KEYRING_SERVICE = "ShopSourceStudio.Shopify"
 DEV_DASHBOARD_CLIENT_CREDENTIALS = "DEV_DASHBOARD_CLIENT_CREDENTIALS"
 LEGACY_ADMIN_TOKEN = "LEGACY_ADMIN_TOKEN"
+SHOPIFY_CLI = "SHOPIFY_CLI"  # the operator signed in through Shopify's own CLI
 
 
 def _now() -> str:
@@ -76,6 +77,9 @@ def get_shopify_token(store_id: str, *, allow_environment: bool = True, db=None)
             if exc.code=="MISSING_CREDENTIALS": return None,"missing"
             raise
         return token,"dev-dashboard-client-credentials"
+    if mode == SHOPIFY_CLI:
+        from .shop_design.cli import CliToken
+        return CliToken(),"shopify-cli"
     if allow_environment and os.environ.get("SHOPIFY_ACCESS_TOKEN"):
         return os.environ["SHOPIFY_ACCESS_TOKEN"], "environment"
     try:
@@ -152,7 +156,7 @@ def save_connection(store_id: str, shop_domain: str, *, api_version: str = SHOPI
     if api_version != SHOPIFY_API_VERSION:
         raise ValueError(f"Only supported pinned Shopify API version {SHOPIFY_API_VERSION} is enabled")
     domain = _safe_domain(shop_domain)
-    if auth_mode is not None and auth_mode not in {DEV_DASHBOARD_CLIENT_CREDENTIALS,LEGACY_ADMIN_TOKEN}:
+    if auth_mode is not None and auth_mode not in {DEV_DASHBOARD_CLIENT_CREDENTIALS,LEGACY_ADMIN_TOKEN,SHOPIFY_CLI}:
         raise ValueError("Unsupported Shopify auth mode")
     _install_schema(db)
     with connect(db) as con:
@@ -258,6 +262,9 @@ class ShopifyGraphQLClient:
         self.domain, self.token, self.version, self.opener = _safe_domain(shop_domain), token, api_version, opener
 
     def execute(self, query: str, variables: dict | None = None) -> dict:
+        through_cli = getattr(self.token, "run", None)
+        if through_cli:
+            return through_cli(self.domain, query, variables, self.version)
         url = f"https://{self.domain}/admin/api/{self.version}/graphql.json"
         body = json.dumps({"query": query, "variables": variables or {}}).encode()
         token=self.token; auth_refreshed=False; transient_attempts=0

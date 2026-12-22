@@ -1,0 +1,61 @@
+<header class="header" data-header>
+  <div class="wrap header-row">
+    <button class="icon-button menu-button" type="button" aria-expanded="false" aria-controls="menu" data-menu>
+      {% render 'icon', name: 'menu' %}<span class="hidden">Menu</span>
+    </button>
+    <a class="logo" href="{{ routes.root_url }}">
+      {%- if section.settings.logo -%}
+        {{ section.settings.logo | image_url: width: 480 | image_tag: alt: shop.name, class: 'logo-image' }}
+      {%- elsif section.settings.logo_file != blank -%}
+        <img class="logo-image" src="{{ section.settings.logo_file | asset_url }}" alt="{{ shop.name | escape }}" width="240" height="60">
+      {%- else -%}
+        {{ section.settings.name | default: shop.name | escape }}
+      {%- endif -%}
+    </a>
+    <nav id="menu" class="menu" aria-label="Main">
+      <ul>
+        {%- if section.settings.menu.links.size > 0 -%}
+          {%- for link in section.settings.menu.links -%}
+            <li><a href="{{ link.url }}"{% if link.current %} aria-current="page"{% endif %}>{{ link.title | escape }}</a></li>
+          {%- endfor -%}
+        {%- else -%}
+          <li><a href="{{ routes.all_products_collection_url }}">Shop all</a></li>
+          {%- for block in section.blocks -%}
+            {%- assign category = collections[block.settings.handle] -%}
+            {%- capture link -%}{%- if category.products_count > 0 -%}{{ category.url }}{%- else -%}{{ routes.search_url }}?type=product&q={{ block.settings.phrase | url_encode }}{%- endif -%}{%- endcapture -%}
+            <li {{ block.shopify_attributes }}><a href="{{ link }}">{{ block.settings.title | escape }}</a></li>
+          {%- endfor -%}
+        {%- endif -%}
+      </ul>
+    </nav>
+    <div class="header-tools">
+      <a class="icon-button" href="{{ routes.search_url }}">{% render 'icon', name: 'search' %}<span class="hidden">Search</span></a>
+      <a class="icon-button" href="{{ routes.cart_url }}">{% render 'icon', name: 'shopping_bag' %}<span class="hidden">Cart</span>
+        {%- if cart.item_count > 0 %}<span class="count">{{ cart.item_count }}</span>{% endif -%}
+      </a>
+    </div>
+  </div>
+</header>
+{% schema %}
+{
+  "name": "Header",
+  "settings": [
+    { "type": "text", "id": "name", "label": "Shop name shown when there is no logo" },
+    { "type": "image_picker", "id": "logo", "label": "Logo" },
+    { "type": "text", "id": "logo_file", "label": "Logo file in assets" },
+    { "type": "link_list", "id": "menu", "label": "Menu", "info": "Leave empty to show the categories below." }
+  ],
+  "blocks": [
+    {
+      "type": "category",
+      "name": "Category",
+      "settings": [
+        { "type": "text", "id": "title", "label": "Title" },
+        { "type": "text", "id": "handle", "label": "Collection handle" },
+        { "type": "text", "id": "phrase", "label": "Search words used until the collection has products" }
+      ]
+    }
+  ],
+  "max_blocks": 8
+}
+{% endschema %}

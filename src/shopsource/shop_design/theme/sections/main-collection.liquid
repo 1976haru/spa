@@ -1,0 +1,43 @@
+<section class="wrap listing">
+  <h1>{% if collection.handle == 'all' %}Shop all{% else %}{{ collection.title | escape }}{% endif %}</h1>
+  {%- if collection.description != blank %}<div class="rte soft">{{ collection.description }}</div>{% endif -%}
+  {%- paginate collection.products by 24 -%}
+    <form class="listing-tools" data-listing>
+      <details class="filters">
+        <summary>Filter</summary>
+        <div class="filter-body">
+          {%- for filter in collection.filters -%}
+            <fieldset>
+              <legend>{{ filter.label | escape }}</legend>
+              {%- if filter.type == 'price_range' -%}
+                <label>From <input type="number" name="{{ filter.min_value.param_name }}" min="0" value="{% if filter.min_value.value %}{{ filter.min_value.value | divided_by: 100 }}{% endif %}"></label>
+                <label>To <input type="number" name="{{ filter.max_value.param_name }}" min="0" value="{% if filter.max_value.value %}{{ filter.max_value.value | divided_by: 100 }}{% endif %}"></label>
+              {%- else -%}
+                {%- for value in filter.values -%}
+                  <label><input type="checkbox" name="{{ value.param_name }}" value="{{ value.value | escape }}"{% if value.active %} checked{% endif %}{% if value.count == 0 and value.active == false %} disabled{% endif %}> {{ value.label | escape }} ({{ value.count }})</label>
+                {%- endfor -%}
+              {%- endif -%}
+            </fieldset>
+          {%- endfor -%}
+          <button class="button" type="submit">Show products</button>
+        </div>
+      </details>
+      <span class="soft">{{ collection.products_count }} products</span>
+      <label class="sort">Sort
+        <select name="sort_by" data-sort>
+          {%- assign sort_by = collection.sort_by | default: collection.default_sort_by -%}
+          {%- for option in collection.sort_options -%}<option value="{{ option.value }}"{% if option.value == sort_by %} selected{% endif %}>{{ option.name }}</option>{%- endfor -%}
+        </select>
+      </label>
+    </form>
+    {%- if collection.products.size > 0 -%}
+      <div class="products" data-products>{%- for product in collection.products -%}{% render 'product-card', product: product %}{%- endfor -%}</div>
+      {%- if paginate.next -%}<a class="button load-more" href="{{ paginate.next.url }}" data-more>Load more</a>{%- endif -%}
+    {%- else -%}
+      <p class="soft">No products match yet. <a href="{{ collection.url }}">See everything here</a>.</p>
+    {%- endif -%}
+  {%- endpaginate -%}
+</section>
+{% schema %}
+{ "name": "Collection", "settings": [] }
+{% endschema %}

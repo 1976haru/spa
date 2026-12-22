@@ -1,0 +1,23 @@
+<section class="wrap listing">
+  <h1>Search</h1>
+  <form class="inline-form search-form" action="{{ routes.search_url }}" role="search">
+    <input type="hidden" name="type" value="product">
+    <label class="hidden" for="search-words">Search</label>
+    <input id="search-words" type="search" name="q" value="{{ search.terms | escape }}" placeholder="What are you looking for?">
+    <button class="button" type="submit">Search</button>
+  </form>
+  {%- if search.performed -%}
+    {%- paginate search.results by 24 -%}
+      {%- if search.results_count == 0 -%}
+        <p>Nothing found for "{{ search.terms | escape }}". Try a shorter word, or <a href="{{ routes.all_products_collection_url }}">see all products</a>.</p>
+      {%- else -%}
+        <p class="soft">{{ search.results_count }} results for "{{ search.terms | escape }}"</p>
+        <div class="products" data-products>{%- for item in search.results -%}{%- if item.object_type == 'product' -%}{% render 'product-card', product: item %}{%- endif -%}{%- endfor -%}</div>
+        {%- if paginate.next -%}<a class="button load-more" href="{{ paginate.next.url }}" data-more>Load more</a>{%- endif -%}
+      {%- endif -%}
+    {%- endpaginate -%}
+  {%- endif -%}
+</section>
+{% schema %}
+{ "name": "Search", "settings": [] }
+{% endschema %}

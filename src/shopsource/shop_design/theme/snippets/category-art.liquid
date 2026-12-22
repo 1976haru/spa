@@ -1,0 +1,14 @@
+{%- comment -%} The picture of a category: its own image, else its first product photo, else a drawn icon. {%- endcomment -%}
+{%- liquid
+  assign art = nil
+  if collection.featured_image
+    assign art = collection.featured_image
+  elsif collection.products.first.featured_image
+    assign art = collection.products.first.featured_image
+  endif
+-%}
+{%- if art -%}
+  {{ art | image_url: width: 800 | image_tag: loading: 'lazy', alt: title, sizes: '(min-width: 800px) 30vw, 50vw' }}
+{%- else -%}
+  <span class="drawn">{% render 'icon', name: icon %}</span>
+{%- endif -%}

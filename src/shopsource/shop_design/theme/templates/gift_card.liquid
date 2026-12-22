@@ -1,0 +1,21 @@
+{%- layout none -%}
+<!doctype html>
+<html lang="{{ request.locale.iso_code }}">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ shop.name }}</title>
+    {% render 'theme-style' %}
+    {{ 'theme.css' | asset_url | stylesheet_tag }}
+    {{ content_for_header }}
+  </head>
+  <body>
+    <main class="wrap reading">
+      <p class="logo">{{ shop.name | escape }}</p>
+      <h1>Your {{ gift_card.initial_value | money }} gift card</h1>
+      <p>Balance: {{ gift_card.balance | money }}</p>
+      <p><strong>{{ gift_card.code | format_code }}</strong></p>
+      <a class="button" href="{{ shop.url }}">Visit the shop</a>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,14 @@
+[
+  { "name": "theme_info", "theme_name": "Shop Street", "theme_version": "1.0.0", "theme_author": "ShopSource", "theme_documentation_url": "https://help.shopify.com/manual/online-store/themes", "theme_support_url": "https://help.shopify.com" },
+  { "name": "Colors", "settings": [
+    { "type": "color", "id": "color_background", "label": "Background", "default": "#FFFFFF" },
+    { "type": "color", "id": "color_text", "label": "Text", "default": "#1F2937" },
+    { "type": "color", "id": "color_accent", "label": "Buttons and links", "default": "#2563EB" } ] },
+  { "name": "Fonts", "settings": [
+    { "type": "font_picker", "id": "heading_font", "label": "Headings", "default": "instrument_sans_n6" },
+    { "type": "font_picker", "id": "body_font", "label": "Text", "default": "instrument_sans_n4" } ] },
+  { "name": "Layout", "settings": [
+    { "type": "range", "id": "radius", "label": "Rounded corners", "min": 0, "max": 28, "step": 2, "unit": "px", "default": 10 },
+    { "type": "select", "id": "hero_layout", "label": "First screen", "default": "mosaic", "options": [
+      { "value": "mosaic", "label": "Text and four tiles" }, { "value": "editorial", "label": "One large tile" }, { "value": "banner", "label": "Full banner" } ] } ] }
+]

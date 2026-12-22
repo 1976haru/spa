@@ -71,6 +71,7 @@ from .v2_service import (
 )
 from ..channels import DEFAULT_CHANNEL, list_malls
 from .beginner import BEGINNER_NAV_GROUPS, GLOBAL_UI_CSS
+from .design import register_preview
 from .hub import HUB_CSS, HubScreens
 from .production_control_center import (GATE_ACTION_REGISTRY, gate_board_rows,
     production_summary, resolve_gate_click)
@@ -78,7 +79,8 @@ from .production_control_center import (GATE_ACTION_REGISTRY, gate_board_rows,
 NAV_ITEMS = [
     ("/", "storefront", "상점가"),
     ("/mall/{key}", "store", "쇼핑몰"),
-    ("/shops", "storefront", "내 샵"),
+    ("/design", "palette", "샵 디자인"),
+    ("/shops", "storefront", "샵 목록"),
     ("/spark", "outbox", "스파크센터"),
     ("/setup", "settings", "처음 설정"),
     ("/goods", "sell", "내 상품"),
@@ -302,7 +304,7 @@ class OperatorUI:
         ui.colors(primary="#2563eb", secondary="#475569", accent="#14b8a6",
                   positive="#16a34a", negative="#dc2626", warning="#d97706")
         ui.query("body").classes("hub-page ss-comfortable")
-        simple = path in {"/", "/mall/{key}", "/shops", "/spark", "/setup", "/goods", "/orders", "/tools"}  # these screens cover every shop at once
+        simple = path in {"/", "/mall/{key}", "/design", "/shops", "/spark", "/setup", "/goods", "/orders", "/tools"}  # these screens cover every shop at once
         drawer = ui.left_drawer(value=None).classes("bg-white gap-1 p-4").props("width=264 breakpoint=900 bordered")
         with drawer:
             hub.menu(path, mall_key)
@@ -328,9 +330,9 @@ class OperatorUI:
             elif path == "/source-safety": self._source_safety()
             elif path == "/": hub.home()
             elif path == "/mall/{key}": hub.mall(mall_key)
-            elif path in {"/shops", "/spark"}:
+            elif path in {"/design", "/shops", "/spark"}:
                 hub.mall_header(next(mall for mall in list_malls() if mall["key"] == DEFAULT_CHANNEL), path)
-                hub.shops() if path == "/shops" else hub.spark()
+                {"/design": hub.design, "/shops": hub.shops, "/spark": hub.spark}[path]()
             elif path == "/setup": hub.setup()
             elif path == "/goods": hub.goods()
             elif path == "/orders": hub.orders()
@@ -4777,7 +4779,7 @@ class OperatorUI:
 
     def _packages(self):
         ui = self.ui
-        ui.label("Spark Desktop v1.0.3 — 안전한 로컬 dataset staging").classes("text-lg font-semibold")
+        ui.label("Spark Desktop v1.0.4 — 안전한 로컬 dataset staging").classes("text-lg font-semibold")
         ui.label(
             "Spark Desktop의 데이터 불러오기는 외부 폴더를 복사하지 않습니다. "
             "이 기능은 선택 Package의 상품 JSON만 Spark datasets 폴더에 새 dataset으로 원자적으로 복사하며, 기존 dataset은 덮어쓰지 않습니다."
@@ -5447,6 +5449,7 @@ def main():
     image_root = EXPORT_DIR / "collection_images"
     image_root.mkdir(parents=True, exist_ok=True)
     app.add_static_files("/collection_images", str(image_root))
+    register_preview(app)
     app.add_middleware(CORSMiddleware, allow_origin_regex=r"chrome-extension://[a-p]{32}",
                        allow_methods=["GET", "POST", "OPTIONS"],
                        allow_headers=["Content-Type", "X-ShopSource-Pairing"])

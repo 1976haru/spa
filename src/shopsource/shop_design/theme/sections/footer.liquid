@@ -1,0 +1,67 @@
+<footer class="footer">
+  <div class="wrap footer-row">
+    <div class="footer-about">
+      <p class="logo">{{ section.settings.name | default: shop.name | escape }}</p>
+      <p>{{ section.settings.text | escape }}</p>
+      {%- if section.settings.email != blank %}<p><a href="mailto:{{ section.settings.email | escape }}">{{ section.settings.email | escape }}</a></p>{% endif -%}
+    </div>
+    <nav aria-label="Shop">
+      <h2>Shop</h2>
+      <ul>
+        <li><a href="{{ routes.all_products_collection_url }}">Shop all</a></li>
+        {%- for block in section.blocks -%}
+          {%- assign category = collections[block.settings.handle] -%}
+          {%- if category.products_count > 0 %}<li><a href="{{ category.url }}">{{ block.settings.title | escape }}</a></li>{% endif -%}
+        {%- endfor -%}
+      </ul>
+    </nav>
+    <nav aria-label="Help">
+      <h2>Help</h2>
+      <ul>
+        {%- assign handles = 'contact,faq,shipping-info,returns,about-us' | split: ',' -%}
+        {%- for handle in handles -%}
+          {%- assign page = pages[handle] -%}
+          {%- if page.url != blank %}<li><a href="{{ page.url }}">{{ page.title | escape }}</a></li>{% endif -%}
+        {%- endfor -%}
+        {%- for policy in shop.policies %}<li><a href="{{ policy.url }}">{{ policy.title | escape }}</a></li>{% endfor -%}
+      </ul>
+    </nav>
+    <div class="footer-mail">
+      <h2>Get shop news</h2>
+      {%- form 'customer' -%}
+        <input type="hidden" name="contact[tags]" value="newsletter">
+        {%- if form.posted_successfully? -%}<p>Thank you for signing up.</p>
+        {%- else -%}
+          <label class="hidden" for="footer-email">Email</label>
+          <div class="inline-form"><input id="footer-email" type="email" name="contact[email]" placeholder="Email" autocomplete="email" required><button class="button" type="submit">Sign up</button></div>
+          {{ form.errors | default_errors }}
+        {%- endif -%}
+      {%- endform -%}
+    </div>
+  </div>
+  <div class="wrap footer-end">
+    <p>&copy; {{ 'now' | date: '%Y' }} {{ shop.name | escape }}</p>
+    <ul class="payments">{%- for type in shop.enabled_payment_types -%}<li>{{ type | payment_type_svg_tag }}</li>{%- endfor -%}</ul>
+  </div>
+</footer>
+{% schema %}
+{
+  "name": "Footer",
+  "settings": [
+    { "type": "text", "id": "name", "label": "Shop name" },
+    { "type": "textarea", "id": "text", "label": "Text" },
+    { "type": "text", "id": "email", "label": "Email" }
+  ],
+  "blocks": [
+    {
+      "type": "category",
+      "name": "Category",
+      "settings": [
+        { "type": "text", "id": "title", "label": "Title" },
+        { "type": "text", "id": "handle", "label": "Collection handle" }
+      ]
+    }
+  ],
+  "max_blocks": 8
+}
+{% endschema %}

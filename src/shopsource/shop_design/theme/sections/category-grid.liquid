@@ -1,0 +1,35 @@
+<section class="band">
+  <div class="wrap">
+    <h2>{{ section.settings.title | escape }}</h2>
+    <div class="category-grid">
+      {%- for block in section.blocks -%}
+        {%- assign category = collections[block.settings.handle] -%}
+        {%- capture link -%}{%- if category.products_count > 0 -%}{{ category.url }}{%- else -%}{{ routes.search_url }}?type=product&q={{ block.settings.phrase | url_encode }}{%- endif -%}{%- endcapture -%}
+        <a class="category" href="{{ link }}" {{ block.shopify_attributes }}>
+          <span class="category-photo">{% render 'category-art', collection: category, icon: block.settings.icon, title: block.settings.title %}</span>
+          <span class="category-name">{{ block.settings.title | escape }}{% render 'icon', name: 'chevron_right' %}</span>
+        </a>
+      {%- endfor -%}
+    </div>
+  </div>
+</section>
+{% schema %}
+{
+  "name": "Categories",
+  "settings": [{ "type": "text", "id": "title", "label": "Title", "default": "Shop by category" }],
+  "blocks": [
+    {
+      "type": "category",
+      "name": "Category",
+      "settings": [
+        { "type": "text", "id": "title", "label": "Title" },
+        { "type": "text", "id": "handle", "label": "Collection handle" },
+        { "type": "text", "id": "phrase", "label": "Search words" },
+        { "type": "text", "id": "icon", "label": "Icon" }
+      ]
+    }
+  ],
+  "max_blocks": 8,
+  "presets": [{ "name": "Categories" }]
+}
+{% endschema %}

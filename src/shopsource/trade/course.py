@@ -88,17 +88,19 @@ COURSES: dict[str, tuple[Week, ...]] = {
         Week("4주차 · 늘리기", (_CHECK, Step("event", "행사와 묶음 할인 하나 해 보기", "9월 9일, 11월 11일 같은 행사 달에 맞춰 준비합니다.", "season"), _ADS,
                            Step("more", "잘 팔린 상품만 다른 나라에 올리기", "한 나라에서 팔린 상품을 다음 나라의 규칙과 배송비로 다시 계산합니다.")))),
     "shopify": (
-        Week("준비", (Step("shop", "분야를 골라 샵 만들기", "분야만 고르면 이름과 디자인 방향이 정해집니다.", path="/shops", fact="shop"),
-                    Step("price", "얼마를 남길지 정하기", "한 번 정하면 모든 상품 가격이 자동으로 계산됩니다.", path="/setup", fact="price"))),
-        Week("1주차 · 상품 모으기", (Step("collect", "상품 모으기", "크롬을 연결하고 자동 실행을 누릅니다.", path="/setup", fact="collected"),
-                              Step("rivals", "비슷한 샵 다섯 곳 보기", "값, 배송 기간, 나쁜 후기를 적어 내 샵이 다르게 할 점을 찾습니다.", "rivals"), _SUMS)),
-        Week("2주차 · 가게 꾸미기", (Step("spark", "상품 5개로 시험하기", "스파크센터에 작은 묶음 하나를 먼저 올려 봅니다.", path="/spark"),
-                              Step("name", "영어 이름과 소개 글 만들기", "검색 결과에서 잘리지 않는 길이로 만들어 드립니다.", "names"), _PAGE,
-                              Step("pages", "꼭 필요한 페이지 갖추기", "연락처, 배송과 환불, 개인정보, 자주 묻는 질문 페이지가 있어야 손님이 믿습니다."),
-                              Step("test", "내가 직접 한 번 사 보기", "테스트 결제로 주문, 메일, 환불까지 되는지 확인합니다."))),
-        Week("3주차 · 손님 부르기", (_VIDEO, Step("ads", "광고를 작게 시험하기", "잃어도 되는 돈을 먼저 정하고, 그 안에서만 시험합니다.", "ads"),
-                               Step("mail", "자동 메일 켜기", "장바구니에 두고 간 손님에게 가는 메일을 쇼피파이 관리자에서 켭니다."))),
-        Week("4주차 · 고치기", (_CHECK, Step("reply", "영어 답변 준비하기", "배송 문의와 환불에 쓸 영어 답이 있습니다.", "replies"),
+        Week("1단계 · 샵 디자인", (Step("shop", "팔 분야를 골라 샵 디자인하기", "분야만 고르면 첫 화면, 상품 화면, 안내 페이지까지 그려집니다. 가입하지 않아도 됩니다.", path="/design", fact="shop"),
+                            Step("pages", "배송과 반품 약속 정하기", "샵 디자인의 [배송과 반품 약속]에서 지킬 수 있는 숫자를 적습니다. 모든 안내 페이지에 똑같이 들어갑니다.", path="/design"))),
+        Week("2단계 · 아마존 소싱", (Step("price", "얼마를 남길지 정하기", "한 번 정하면 모든 상품 가격이 자동으로 계산됩니다.", path="/setup", fact="price"),
+                             Step("collect", "아마존 상품 모으기", "스파크에 넣을 소싱 목록을 받아 모으고, 모은 상품을 가져옵니다. 크롬으로 모아도 됩니다.", path="/spark", fact="collected"),
+                             Step("run", "자동 실행으로 상품 골라내기", "이 화면 아래의 [자동 실행]을 누르면 분야와 가격에 맞는 상품만 골라 판매가를 붙입니다.", fact="shipped"),
+                             Step("rivals", "비슷한 샵 다섯 곳 보기", "값, 배송 기간, 나쁜 후기를 적어 내 샵이 다르게 할 점을 찾습니다.", "rivals"), _SUMS)),
+        Week("3단계 · 쇼피파이에 올리기", (Step("send", "디자인을 진짜 샵에 보내기", "쇼피파이에 가입한 뒤 로그인 한 번이면 디자인과 페이지가 올라갑니다.", path="/design", fact="design_sent"),
+                               Step("spark", "상품 5개로 시험하기", "스파크센터에서 작은 묶음 하나를 먼저 올려 봅니다.", path="/spark"),
+                               Step("name", "영어 이름과 소개 글 만들기", "검색 결과에서 잘리지 않는 길이로 만들어 드립니다.", "names"), _PAGE,
+                               Step("test", "내가 직접 한 번 사 보기", "테스트 결제로 주문, 메일, 환불까지 되는지 확인합니다."))),
+        Week("4단계 · 손님 부르기", (_VIDEO, Step("ads", "광고를 작게 시험하기", "잃어도 되는 돈을 먼저 정하고, 그 안에서만 시험합니다.", "ads"),
+                             Step("mail", "자동 메일 켜기", "장바구니에 두고 간 손님에게 가는 메일을 쇼피파이 관리자에서 켭니다."))),
+        Week("5단계 · 고치기", (_CHECK, Step("reply", "영어 답변 준비하기", "배송 문의와 환불에 쓸 영어 답이 있습니다.", "replies"),
                            Step("own", "잘 팔린 상품만 남기기", "안 팔린 상품에 광고비를 더 쓰지 말고, 팔린 상품과 어울리는 상품을 더합니다.")))),
     "health": (
         _papers(Step("edu", "건강기능식품 교육 듣기", "일반판매업 온라인 교육입니다. 2시간쯤이고 비용은 2만 원이라고 안내합니다. 일반 식품만 판다면 필요 없습니다."),
@@ -211,6 +213,9 @@ def facts(mall: str, db=None) -> dict[str, bool]:
             con.execute(f"SELECT 1 FROM trade_orders WHERE channel=? AND status IN {marks} LIMIT 1", (mall,))
         order = ordered.fetchone() is not None
         collected = con.execute("SELECT 1 FROM products WHERE archived=0 LIMIT 1").fetchone() is not None
+        tables = {row["name"] for row in con.execute("SELECT name FROM sqlite_master WHERE name IN ('autopilot_shipments','shop_designs')")}
+        shipped = "autopilot_shipments" in tables and con.execute("SELECT 1 FROM autopilot_shipments LIMIT 1").fetchone() is not None
+        design_sent = "shop_designs" in tables and con.execute("SELECT 1 FROM shop_designs WHERE theme_id<>'' LIMIT 1").fetchone() is not None
     if mall == DEFAULT_CHANNEL:
         rule, shop = get_policy(db=db) is not None, any(item["key"] == mall and item["shops"] for item in list_malls(db))
     else:
@@ -219,7 +224,7 @@ def facts(mall: str, db=None) -> dict[str, bool]:
             get_policy(channel_scope(mall), currency="KRW", channel=mall, db=db) is not None
     return {"mail_order": bool(seller.get("mail_order_no")), "health_no": bool(seller.get("health_no")), "goods5": sum(numbers["kinds"].values()) >= 5,
             "kind1": bool(kind and numbers["kinds"].get(kind)), "kind_listed": kind_listed, "listed": bool(numbers["listed"].get(mall)), "order": order,
-            "connected": bool(store.cache_get(f"settings:{mall}", {}, db).get("connected")), "price": rule, "shop": shop, "collected": collected}
+            "connected": bool(store.cache_get(f"settings:{mall}", {}, db).get("connected")), "price": rule, "shop": shop, "collected": collected, "shipped": shipped, "design_sent": design_sent}
 
 
 def progress(mall: str, db=None) -> dict:

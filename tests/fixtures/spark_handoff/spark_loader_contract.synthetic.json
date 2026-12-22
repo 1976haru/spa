@@ -1,5 +1,5 @@
 {
-  "spark_app_version": "1.0.3",
+  "spark_app_version": "1.0.4",
   "selection": {
     "folder_picker_returns": "basename",
     "dataset_root_relative_to_session_data": "storage/datasets",

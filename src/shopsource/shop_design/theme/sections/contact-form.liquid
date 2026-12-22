@@ -1,0 +1,13 @@
+<section class="wrap reading">
+  {%- form 'contact', class: 'contact' -%}
+    {%- if form.posted_successfully? -%}<p class="ship-line">{% render 'icon', name: 'check' %}Thank you. We got your message.</p>{%- endif -%}
+    <label class="field"><span>Name</span><input type="text" name="contact[name]" autocomplete="name"></label>
+    <label class="field"><span>Email</span><input type="email" name="contact[email]" autocomplete="email" required></label>
+    <label class="field"><span>Order number (if you have one)</span><input type="text" name="contact[order]"></label>
+    <label class="field"><span>Message</span><textarea name="contact[body]" rows="6" required></textarea></label>
+    <button class="button" type="submit">Send message</button>
+  {%- endform -%}
+</section>
+{% schema %}
+{ "name": "Contact form", "settings": [], "presets": [{ "name": "Contact form" }] }
+{% endschema %}

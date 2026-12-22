@@ -1,0 +1,32 @@
+{%- liquid
+  assign source = section.settings.collection
+  if source == blank
+    assign source = collections['all']
+  endif
+-%}
+<section class="band">
+  <div class="wrap">
+    <div class="band-head">
+      <h2>{{ section.settings.title | escape }}</h2>
+      <a class="more" href="{{ source.url | default: routes.all_products_collection_url }}">View all</a>
+    </div>
+    {%- if source.products_count > 0 -%}
+      <div class="products">
+        {%- for product in source.products limit: section.settings.count -%}{% render 'product-card', product: product %}{%- endfor -%}
+      </div>
+    {%- else -%}
+      <p class="soft">New products are on the way.</p>
+    {%- endif -%}
+  </div>
+</section>
+{% schema %}
+{
+  "name": "Featured products",
+  "settings": [
+    { "type": "text", "id": "title", "label": "Title", "default": "New in the shop" },
+    { "type": "collection", "id": "collection", "label": "Collection", "info": "Leave empty to show all products." },
+    { "type": "range", "id": "count", "label": "Products", "min": 4, "max": 12, "step": 4, "default": 8 }
+  ],
+  "presets": [{ "name": "Featured products" }]
+}
+{% endschema %}

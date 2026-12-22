@@ -14,6 +14,8 @@ from ..autopilot import (COLLECTING, DONE, EMPTY, FAILED, MAX_PER_SHOP, NEEDS_US
 from ..capture.service import CaptureService
 from ..channels import channel_of, find_route
 from ..connectors.spark_desktop_staging import spark_desktop_datasets_root
+from ..connectors.spark_link import bring_in, sourcing_list, spark_folders, spark_price_numbers
+from ..db import connect
 from ..design_presets import PRESETS, SHOPPER_CHECKLIST
 from ..niche_templates import NICHES, available_angles, create_shops
 from ..paths import PROJECT_ROOT
@@ -37,6 +39,11 @@ RUN_KO = {"RUNNING": "자동 실행 중", "PAUSED": "잠시 멈춤", "FINISHED":
 def is_reference(store: dict) -> bool:
     """The reference shop is read-only and stays out of automatic runs."""
     return store_metadata(store["store_id"]).get("role") == "GOLDEN_REFERENCE"
+
+
+def has_products() -> bool:
+    with connect() as con:
+        return con.execute("SELECT 1 FROM products WHERE archived=0 LIMIT 1").fetchone() is not None
 
 
 def spark_program_ready() -> bool:
@@ -83,7 +90,7 @@ class EasyScreens:
             self._error(exc)
 
     def _setup_state(self) -> dict[str, bool]:
-        return {"price": get_policy() is not None, "chrome": self.autopilot.extension_seen()}
+        return {"price": get_policy() is not None, "chrome": self.autopilot.extension_seen(), "collected": has_products()}
 
     def _start_card(self, refresh) -> None:
         ui = self.ui
@@ -92,7 +99,7 @@ class EasyScreens:
             ui.label("한 번에 자동 실행").classes("ss-card-title")
             if not stores:
                 ui.label("아직 샵이 없습니다. 먼저 미국에서 팔 분야를 골라 샵을 만들어 주세요.")
-                ui.button("샵 만들러 가기", on_click=lambda: ui.navigate.to("/shops"), icon="add_business").props("color=primary size=lg")
+                ui.button("샵 만들러 가기", on_click=lambda: ui.navigate.to("/design"), icon="add_business").props("color=primary size=lg")
                 return
             choice = {store["store_id"]: self._shop_label(store) for store in stores}
             profiles = {store["store_id"]: store["profile"] for store in stores}
@@ -100,6 +107,7 @@ class EasyScreens:
             with ui.row().classes("w-full items-end gap-4 flex-wrap"):
                 route = ui.select(ROUTES, value=SPARK, label="보낼 곳").classes("w-64")
                 count = ui.number("샵마다 올릴 상품 수", value=int(saved), min=1, max=MAX_PER_SHOP, step=1, format="%d").classes("w-48")
+            source = ui.radio({True: "모자라면 크롬에서 더 모으기", False: "이미 모은 상품만 쓰기 (스파크로 모았을 때)"}, value=self.autopilot.extension_seen()).props("inline")
             everything = ui.switch(f"모든 샵 실행 ({len(stores)}개)", value=True)
             picked = ui.select(choice, value=[], multiple=True, label="실행할 샵 고르기", with_input=True).classes("w-full").props("use-chips")
             picked.bind_visibility_from(everything, "value", backward=lambda value: not value)
@@ -114,22 +122,23 @@ class EasyScreens:
                         ui.notify(f"{channel.label}에 연결된 샵이 없습니다. [내 샵]에서 먼저 연결해 주세요.", type="warning"); return
                 if not ids:
                     ui.notify("실행할 샵을 골라 주세요.", type="warning"); return
-                self._confirm_start(ids, route.value, int(count.value or 0), refresh)
+                self._confirm_start(ids, route.value, int(count.value or 0), refresh, source.value)
 
             ui.button("딸깍! 자동 실행 시작", on_click=ask, icon="play_arrow").props("color=primary size=xl").classes("w-full md:w-auto")
 
-    def _confirm_start(self, ids, route, count, refresh) -> None:
+    def _confirm_start(self, ids, route, count, refresh, collect=True) -> None:
         ui = self.ui
         live = find_route(route)[1].live
         with ui.dialog() as dialog, ui.card().classes("w-[560px] max-w-[95vw] gap-3"):
             ui.label(f"샵 {len(ids)}개를 자동 실행할까요?").classes("ss-card-title")
-            ui.label(f"샵마다 상품을 최대 {count}개씩 준비합니다. 상품이 모자라면 크롬에서 아마존 검색을 열어 천천히 모읍니다.")
+            ui.label(f"샵마다 상품을 최대 {count}개씩 준비합니다. " + (
+                "상품이 모자라면 크롬에서 아마존 검색을 열어 천천히 모읍니다." if collect else "이미 모은 상품 가운데 샵 분야와 가격에 맞는 것만 씁니다."))
             copy_box = None
             if route == SPARK:
                 ui.label("스파크에 올릴 묶음까지 만들고, 마지막 업로드는 직접 눌러 주셔야 합니다.")
                 if spark_program_ready():
                     copy_box = ui.checkbox("이 컴퓨터의 스파크 프로그램에도 새 데이터로 넣기 (기존 데이터는 건드리지 않습니다)",
-                                           value=get_app_setting("autopilot_copy_to_spark", "0") == "1")
+                                           value=get_app_setting("autopilot_copy_to_spark", "1") == "1")
             elif live:
                 ui.label("쇼피파이 샵에 실제로 상품이 만들어집니다. 모두 비공개 초안이라 손님에게는 보이지 않고, "
                          "사진은 사용 권리를 확인한 뒤 따로 넣습니다.").classes("text-amber-900")
@@ -137,7 +146,7 @@ class EasyScreens:
             async def go():
                 copy = bool(copy_box and copy_box.value)
                 run = await self._call(self.autopilot.start, ids, route=route, products_per_shop=count,
-                                       copy_to_spark=copy, upload_confirmed=live)
+                                       copy_to_spark=copy, upload_confirmed=live, collect=collect)
                 if run:
                     set_app_settings({"autopilot_products_per_shop": count, "autopilot_copy_to_spark": int(copy)})
                     dialog.close()
@@ -326,14 +335,15 @@ class EasyScreens:
 
     def spark(self) -> None:
         ui = self.ui
-        self._title("스파크센터에 올리기", "자동 실행이 만든 상품 묶음을 샵별로 올리고, 끝난 것은 완료로 표시하세요.")
+        self._title("스파크센터에 올리기", "스파크로 아마존 상품을 모으고, 고른 상품을 다시 스파크로 보내 쇼피파이에 올립니다.")
+        self._spark_steps()
         with ui.card().classes("w-full rounded-xl border border-violet-200 p-5 gap-2"):
-            ui.label("올리는 순서").classes("ss-card-title")
-            ui.label("1. [폴더 열기]를 눌러 상품 묶음 폴더를 확인합니다.")
-            ui.label("2. 스파크에 로그인해 알맞은 샵을 고르고 그 폴더를 올립니다. "
-                     "스파크 프로그램에 넣어 둔 묶음은 [데이터 불러오기]에서 같은 이름의 폴더를 고르면 됩니다.")
-            ui.label("3. 상품 수가 맞는지 확인하고 [올렸어요]를 누릅니다.")
-            ui.label("처음에는 상품 5개짜리 묶음 하나로 먼저 시험해 보세요. 스파크센터 웹 화면에서 끝까지 올라가는지는 아직 확인되지 않았습니다.").classes("text-amber-900")
+            ui.label("3. 골라낸 상품을 스파크에서 올리기").classes("ss-card-title")
+            ui.label("① 스파크 프로그램을 열고 로그인한 뒤, 상품 목록에서 아래와 같은 이름의 폴더를 고릅니다. 이름은 날짜, 샵 이름, 상품 수입니다.")
+            ui.label("② 스파크의 샵 설정에 마진 숫자를 넣습니다. 스파크는 아마존 가격에 이 숫자를 더해서 팝니다.")
+            self._spark_price_line()
+            ui.label("③ 상품 수가 맞는지 보고 업로드한 다음, 여기서 [올렸어요]를 누릅니다.")
+            ui.label("처음에는 상품 5개짜리 묶음 하나로 먼저 시험해 보세요. 스파크 로그인이 필요해서 쇼피파이까지 끝까지 올라가는지는 아직 확인되지 않았습니다.").classes("text-amber-900")
         board = ui.column().classes("w-full gap-3")
 
         def draw():
@@ -342,8 +352,8 @@ class EasyScreens:
             board.clear()
             with board:
                 if not waiting:
-                    ui.label("올릴 묶음이 없습니다. 자동 실행을 시작하면 여기에 나타납니다.")
-                    ui.button("자동 실행으로 가기", on_click=lambda: ui.navigate.to("/mall/shopify"), icon="play_arrow").props("outline")
+                    ui.label("올릴 묶음이 없습니다. 위에서 상품을 모은 뒤 [아마존 소싱]에서 자동 실행을 누르면 여기에 나타납니다.")
+                    ui.button("아마존 소싱으로 가기", on_click=lambda: ui.navigate.to("/mall/shopify"), icon="play_arrow").props("outline")
                     return
                 with ui.row().classes("w-full items-center justify-between"):
                     ui.label(f"올릴 묶음 {len(waiting)}개").classes("ss-card-title")
@@ -373,8 +383,7 @@ class EasyScreens:
                         with ui.row().classes("w-full items-center gap-3 flex-wrap"):
                             with ui.column().classes("grow gap-0"):
                                 ui.label(f"{store_id} · {shop['store_name']} · 상품 {shop['product_count']}개").classes("font-semibold")
-                                ui.label("폴더 이름: " + shop["package_id"]
-                                         + (" · 스파크 프로그램에 넣어 둠" if shop["dataset_id"] else "")).classes("ss-help break-all")
+                                ui.label(("스파크에서 고를 이름: " + shop["dataset_id"]) if shop["dataset_id"] else "폴더 이름: " + shop["package_id"]).classes("ss-help break-all")
                             ui.button("폴더 열기", on_click=lambda _=None, path=folder: self._open_folder(path), icon="folder_open").props("outline")
                             ui.button("추천 판매가 표", on_click=lambda _=None, row=shop: self._open_folder(self._price_file(row)), icon="table_view").props("outline")
                             ui.button("올렸어요", on_click=lambda _=None, sid=store_id: done(sid), icon="check").props("color=primary")
@@ -383,6 +392,95 @@ class EasyScreens:
                     ui.label(f"나머지 {len(waiting) - 50}개는 위의 묶음을 완료하면 나타납니다.").classes("ss-help")
 
         draw()
+
+    def _spark_price_line(self) -> None:
+        ui, policy = self.ui, get_policy()
+        if policy is None:
+            with ui.row().classes("items-center gap-3"):
+                ui.label("먼저 얼마를 남길지 정하면 스파크에 넣을 숫자를 알려 드립니다.")
+                ui.button("이익 정하기", on_click=lambda: ui.navigate.to("/setup")).props("outline dense")
+            return
+        row = spark_price_numbers(policy)
+        with ui.row().classes("gap-6 bg-violet-50 rounded-xl p-4 items-end"):
+            for label, value in (("마진 퍼센트", f"{row['percent']}%"), ("더하는 금액", f"${row['flat']:.2f}")):
+                with ui.column().classes("gap-0"):
+                    ui.label(label).classes("ss-help")
+                    ui.label(value).classes("hub-figure")
+            ui.label(f"예: ${row['example_cost']:.0f}짜리는 스파크에서 ${row['example_spark']:.2f}, 이 프로그램의 추천 가격은 ${row['example_ours']:.2f}입니다. 정해 둔 이익보다 덜 남지 않게 맞춘 숫자입니다.").classes("ss-help").style("max-width:420px")
+
+    def _spark_steps(self) -> None:
+        ui = self.ui
+        self._steady()
+        stores = [store for store in list_stores() if not is_reference(store)]
+        if not stores:
+            with ui.card().classes("w-full p-6 gap-3"):
+                ui.label("먼저 샵을 하나 만들어 주세요").classes("ss-card-title")
+                ui.label("샵 분야를 알아야 스파크에 넣을 검색어를 만들 수 있습니다.")
+                ui.button("샵 디자인으로 가기", on_click=lambda: ui.navigate.to("/design"), icon="palette").props("color=primary unelevated")
+            return
+        labels = {store["store_id"]: self._shop_label(store) for store in stores}
+        chosen = get_app_setting("design_store", "")
+        shop = ui.select(labels, value=chosen if chosen in labels else stores[-1]["store_id"], label="어느 샵에 넣을 상품인가요?").classes("w-80 max-w-full bg-white").props("outlined")
+        with ui.element("div").classes("w-full grid grid-cols-1 lg:grid-cols-2 gap-4"):
+            with ui.card().classes("p-6 gap-3"):
+                ui.label("1. 스파크에게 무엇을 모을지 알려 주기").classes("ss-card-title")
+                ui.label("샵 분야에 맞는 아마존 검색어와 가격 범위가 든 목록 파일을 만듭니다. 스파크의 [소싱 리스트]에서 이 파일을 불러오고 수집을 시작하세요.")
+                amount = ui.number("검색어마다 모을 상품 수", value=20, min=1, max=200, format="%d").classes("w-52")
+
+                async def give():
+                    path = await self._call(sourcing_list, shop.value, int(amount.value or 0))
+                    if path:
+                        ui.download(path)
+                        ui.notify("받았습니다. 스파크의 [소싱 리스트]에서 불러오세요.", type="positive")
+
+                ui.button("소싱 목록 받기", on_click=give, icon="download").props("color=primary unelevated")
+            with ui.card().classes("p-6 gap-3"):
+                ui.label("2. 스파크가 모은 상품 가져오기").classes("ss-card-title")
+                if not spark_program_ready():
+                    ui.label("이 컴퓨터에서 스파크 프로그램을 찾지 못했습니다. 설치하고 한 번 실행한 뒤 이 화면을 새로 여세요.")
+                    return
+                ui.label("스파크 폴더를 읽기만 하고 바꾸지 않습니다. 가져오면 샵 분야와 가격에 맞는 상품만 골라 냅니다.")
+                box = ui.column().classes("w-full gap-2")
+
+                async def show():
+                    rows = await self._call(spark_folders)
+                    box.clear()
+                    with box:
+                        fresh = [row for row in rows or [] if not row["ours"]]
+                        if not fresh:
+                            ui.label("스파크가 모은 상품이 아직 없습니다. 수집이 끝나면 [새로 보기]를 누르세요.").classes("ss-help")
+                        for row in fresh[:12]:
+                            with ui.row().classes("w-full items-center gap-3 no-wrap"):
+                                ui.label(f"{row['name']} · {row['count']}개").classes("grow break-all")
+                                ui.button("가져오기", on_click=lambda _, name=row["name"]: take(name)).props("outline dense no-wrap")
+                        ui.button("새로 보기", on_click=show, icon="refresh").props("flat dense").classes("self-start")
+
+                def take(name):
+                    async def go():
+                        note = ui.notification("읽는 중입니다.", spinner=True, timeout=None)
+                        done = await self._call(bring_in, name, shop.value)
+                        note.dismiss()
+                        if done:
+                            set_app_settings({"design_store": shop.value})
+                            self._brought(done)
+                    return go()
+
+                ui.timer(0.1, show, once=True)
+
+    def _brought(self, done: dict) -> None:
+        ui = self.ui
+        with self._host, ui.dialog() as dialog, ui.card().classes("w-[560px] max-w-[95vw] gap-3 rounded-2xl p-6"):
+            ui.label(f"상품 {done['read']}개를 읽었습니다").classes("ss-card-title")
+            if done["fit"]:
+                ui.label(f"이 샵에 맞는 상품은 {done['fit']}개입니다. 이제 판매가를 붙여 스파크로 다시 보내거나 쇼피파이에 비공개로 올릴 수 있습니다.")
+            else:
+                ui.label("이 샵의 분야와 가격에 맞는 상품이 없습니다. 샵을 잘못 골랐는지 확인하거나, 소싱 목록을 새로 받아 다시 모아 보세요. 읽은 상품은 지우지 않았습니다.")
+            with ui.row().classes("w-full justify-end"):
+                ui.button("닫기", on_click=dialog.close).props("flat")
+                if done["fit"]:
+                    ui.button("다음: 자동 실행으로", on_click=lambda: ui.navigate.to("/mall/shopify"), icon="arrow_forward").props("color=primary unelevated")
+        dialog.on("hide", dialog.delete)
+        dialog.open()
 
     @staticmethod
     def _price_file(shop: dict) -> Path:
@@ -510,7 +608,8 @@ class EasyScreens:
         with ui.card().classes("w-full rounded-xl border border-slate-200 p-5 gap-2"):
             ui.label("3. 스파크").classes("ss-card-title")
             if spark_program_ready():
-                ui.label("이 컴퓨터에서 스파크 프로그램의 데이터 폴더를 찾았습니다. 자동 실행을 시작할 때 묶음을 바로 넣도록 고를 수 있습니다.")
+                ui.label("이 컴퓨터에서 스파크 프로그램의 데이터 폴더를 찾았습니다. 자동 실행이 만든 상품 묶음을 바로 넣어 드립니다.")
+                ui.button("스파크 화면으로", on_click=lambda: ui.navigate.to("/spark"), icon="arrow_forward").props("outline").classes("self-start")
             else:
                 ui.label("이 컴퓨터에서 스파크 프로그램의 데이터 폴더를 찾지 못했습니다. 설치하고 한 번 실행하면 나타납니다. "
                          "없어도 묶음 폴더는 만들어집니다.")

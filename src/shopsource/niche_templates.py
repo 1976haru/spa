@@ -230,9 +230,30 @@ def available_angles(niches: list[str] | None = None, db=None) -> list[tuple[str
     return [item for item in angle_keys() if item not in used and item[0] in wanted]
 
 
+def _last_number(ids: set[str]) -> int:
+    from . import paths
+    # Profile files may not be loaded into the database yet; their numbers are taken as well.
+    ids = ids | {path.name.split("_")[0] for path in paths.STORE_DIR.glob("*.json")}
+    return max([int(value) for value in ids if re.fullmatch(r"\d{1,6}", value)] or [0])
+
+
+def create_shop(niche: str, angle: int, *, name: str = "", preset: str | None = None, db=None) -> dict:
+    """One shop for exactly the field the operator picked."""
+    from .ui.v2_service import create_store_profile
+    ids, used = _existing(db)
+    if (niche, angle) not in angle_keys():
+        raise ValueError("분야를 골라 주세요.")
+    if (niche, angle) in used:
+        raise ValueError("이 분야의 샵은 이미 있습니다. 위의 샵 고르기에서 여세요.")
+    profile = build_profile(niche, angle, f"{_last_number(ids) + 1:03d}", preset=preset)
+    if name.strip():
+        profile["store_name"] = " ".join(name.split())[:60]
+    create_store_profile(profile, db)
+    return profile
+
+
 def create_shops(count: int, *, niches: list[str] | None = None, preset: str | None = None, db=None) -> list[dict]:
     """Create ``count`` distinct shop profiles; never repeats an angle already in use."""
-    from . import paths
     from .ui.v2_service import create_store_profile
     count = int(count)
     if count < 1:
@@ -243,9 +264,7 @@ def create_shops(count: int, *, niches: list[str] | None = None, preset: str | N
     if count > len(free):
         raise ValueError(f"고른 분야로 새로 만들 수 있는 샵은 {len(free)}개입니다. 분야를 더 고르거나 숫자를 줄이세요.")
     ids, _used = _existing(db)
-    # Profile files may not be loaded into the database yet; their numbers are taken as well.
-    ids |= {path.name.split("_")[0] for path in paths.STORE_DIR.glob("*.json")}
-    number = max([int(value) for value in ids if re.fullmatch(r"\d{1,6}", value)] or [0])
+    number = _last_number(ids)
     created = []
     for niche_key, angle in free[:count]:
         number += 1

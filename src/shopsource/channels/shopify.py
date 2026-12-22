@@ -27,20 +27,24 @@ class Delivery:
 
 def deliver_spark(context, store_id: str, products: list[dict], options: dict) -> Delivery:
     from ..connectors.spark_center_package import stage_package_for_spark_desktop
+    from ..connectors.spark_link import dataset_name, missing_stock
     package, dropped = _create_package(context, store_id, [item["asin"] for item in products])
     shipped = [item for item in products if item["asin"] not in dropped]
     _write_price_guide(package, shipped, get_policy(store_id, db=context.db))
-    dataset, note = "", ""
+    dataset, note, no_stock = "", "", missing_stock(package.folder)
     if options["copy_to_spark"]:
         try:
             dataset = stage_package_for_spark_desktop(
-                package.package_id, db=context.db, datasets_root=context.datasets_root)["dataset_id"]
-            note = " 스파크 프로그램에도 넣었습니다."
+                package.package_id, db=context.db, datasets_root=context.datasets_root,
+                dataset_id=dataset_name(package.store_name, len(shipped)))["dataset_id"]
+            note = " 스파크 프로그램에 넣었습니다."
         except (OSError, RuntimeError, ValueError) as exc:
             logger.warning("Spark staging skipped for %s: %s", package.package_id, redact_text(exc, limit=300))
             note = " 스파크 프로그램 폴더를 찾지 못해 묶음 폴더만 만들었습니다."
+    if no_stock:
+        note += f" {len(no_stock)}개는 재고를 확인하지 못해 스파크에서 빠지거나 품절로 올라갈 수 있습니다."
     return Delivery(shipped, package.package_id, f"상품 {len(shipped)}개 묶음을 만들었습니다.{note}", needs_upload=True,
-                    result={"folder": str(package.folder), "dataset_id": dataset, "skipped": len(dropped)})
+                    result={"folder": str(package.folder), "dataset_id": dataset, "skipped": len(dropped), "no_stock": len(no_stock)})
 
 
 def _create_package(context, store_id: str, asins: list[str]):

@@ -1,0 +1,9 @@
+<article class="wrap reading">
+  <h1>{{ article.title | escape }}</h1>
+  <p class="soft">{{ article.published_at | time_tag: format: 'date' }}</p>
+  {%- if article.image %}{{ article.image | image_url: width: 1200 | image_tag }}{% endif -%}
+  <div class="rte">{{ article.content }}</div>
+</article>
+{% schema %}
+{ "name": "Article", "settings": [] }
+{% endschema %}

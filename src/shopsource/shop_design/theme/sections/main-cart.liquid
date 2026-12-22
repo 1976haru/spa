@@ -1,0 +1,43 @@
+<section class="wrap listing">
+  <h1>Your cart</h1>
+  {%- if cart.item_count == 0 -%}
+    <p>Your cart is empty.</p>
+    <a class="button" href="{{ routes.all_products_collection_url }}">Shop all</a>
+  {%- else -%}
+    {%- assign goal = section.settings.free_over | times: 100 -%}
+    {%- if goal > 0 -%}
+      <p class="ship-line">{% render 'icon', name: 'local_shipping' %}
+        {%- if cart.total_price >= goal -%}Your order ships free.{%- else -%}{%- assign left = goal | minus: cart.total_price -%}Add {{ left | money }} more for free shipping.{%- endif -%}
+      </p>
+    {%- endif -%}
+    <form class="cart" action="{{ routes.cart_url }}" method="post">
+      <ul class="cart-items">
+        {%- for item in cart.items -%}
+          <li>
+            <a class="cart-photo" href="{{ item.url }}">{%- if item.image -%}{{ item.image | image_url: width: 240 | image_tag: loading: 'lazy', alt: '' }}{%- else -%}<span class="drawn">{% render 'icon', name: 'inventory_2' %}</span>{%- endif -%}</a>
+            <div>
+              <a href="{{ item.url }}"><strong>{{ item.product.title | escape }}</strong></a>
+              {%- unless item.product.has_only_default_variant %}<p class="soft">{{ item.variant.title | escape }}</p>{% endunless -%}
+              <p>{{ item.final_price | money }}</p>
+              <label>Quantity <input type="number" name="updates[]" value="{{ item.quantity }}" min="0" inputmode="numeric"></label>
+              <a class="soft" href="{{ item.url_to_remove }}">Remove</a>
+            </div>
+            <strong>{{ item.final_line_price | money }}</strong>
+          </li>
+        {%- endfor -%}
+      </ul>
+      <div class="cart-total">
+        <p><span>Subtotal</span><strong>{{ cart.total_price | money }}</strong></p>
+        <p class="soft">Taxes and shipping are shown at checkout before you pay.</p>
+        <button class="button button-wide" type="submit" name="checkout">Check out</button>
+        <button class="button button-plain" type="submit" name="update">Update cart</button>
+      </div>
+    </form>
+  {%- endif -%}
+</section>
+{% schema %}
+{
+  "name": "Cart",
+  "settings": [{ "type": "number", "id": "free_over", "label": "Free shipping over", "default": 0 }]
+}
+{% endschema %}

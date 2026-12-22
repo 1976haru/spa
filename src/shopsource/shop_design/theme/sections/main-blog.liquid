@@ -1,0 +1,17 @@
+<section class="wrap listing">
+  <h1>{{ blog.title | escape }}</h1>
+  {%- paginate blog.articles by 12 -%}
+    <div class="category-grid">
+      {%- for article in blog.articles -%}
+        <a class="category" href="{{ article.url }}">
+          {%- if article.image %}<span class="category-photo">{{ article.image | image_url: width: 800 | image_tag: loading: 'lazy' }}</span>{% endif -%}
+          <span class="category-name">{{ article.title | escape }}</span>
+        </a>
+      {%- endfor -%}
+    </div>
+    {{ paginate | default_pagination }}
+  {%- endpaginate -%}
+</section>
+{% schema %}
+{ "name": "Blog", "settings": [] }
+{% endschema %}

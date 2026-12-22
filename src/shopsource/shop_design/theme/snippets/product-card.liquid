@@ -1,0 +1,17 @@
+<div class="card">
+  <a class="card-photo" href="{{ product.url }}" tabindex="-1" aria-hidden="true">
+    {%- if product.featured_image -%}
+      {{ product.featured_image | image_url: width: 700 | image_tag: loading: 'lazy', alt: '', sizes: '(min-width: 990px) 25vw, 50vw' }}
+    {%- else -%}
+      <span class="drawn">{% render 'icon', name: 'inventory_2' %}</span>
+    {%- endif -%}
+    {%- unless product.available -%}<span class="badge">Sold out</span>
+    {%- else -%}{%- if product.compare_at_price > product.price -%}<span class="badge badge-sale">Sale</span>{%- endif -%}
+    {%- endunless -%}
+  </a>
+  <h3 class="card-title"><a href="{{ product.url }}">{{ product.title | escape }}</a></h3>
+  {%- if product.metafields.reviews.rating_count.value > 0 -%}
+    <p class="stars">{% render 'icon', name: 'star' %}{{ product.metafields.reviews.rating.value.rating }} ({{ product.metafields.reviews.rating_count.value }})</p>
+  {%- endif -%}
+  {% render 'price', product: product, variant: nil %}
+</div>

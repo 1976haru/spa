@@ -1,0 +1,30 @@
+<section class="band" id="faq">
+  <div class="wrap faq">
+    <h2>{{ section.settings.title | escape }}</h2>
+    <div>
+      {%- for block in section.blocks -%}
+        <details {{ block.shopify_attributes }}>
+          <summary>{{ block.settings.question | escape }}{% render 'icon', name: 'expand_more' %}</summary>
+          <p>{{ block.settings.answer | escape }}</p>
+        </details>
+      {%- endfor -%}
+    </div>
+  </div>
+</section>
+{% schema %}
+{
+  "name": "Questions",
+  "settings": [{ "type": "text", "id": "title", "label": "Title", "default": "Good to know" }],
+  "blocks": [
+    {
+      "type": "question",
+      "name": "Question",
+      "settings": [
+        { "type": "text", "id": "question", "label": "Question" },
+        { "type": "textarea", "id": "answer", "label": "Answer" }
+      ]
+    }
+  ],
+  "presets": [{ "name": "Questions" }]
+}
+{% endschema %}

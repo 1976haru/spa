@@ -13,7 +13,7 @@ dependencies = ["Pillow>=10"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
-ui = ["nicegui>=2.19,<4"]
+ui = ["nicegui>=2.19,<4", "python-liquid>=3,<4"]
 similarity = ["rapidfuzz>=3.9"]
 nlp = ["keybert>=0.9", "sentence-transformers>=3.0"]
 credentials = ["keyring>=25"]
@@ -26,6 +26,9 @@ shopsource-ui-v2 = "shopsource.ui.v2:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"shopsource.shop_design" = ["theme/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

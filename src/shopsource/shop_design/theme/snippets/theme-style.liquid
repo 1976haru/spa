@@ -1,0 +1,17 @@
+{%- liquid
+  assign body_bold = settings.body_font | font_modify: 'weight', '700'
+-%}
+{% style %}
+  {{ settings.heading_font | font_face: font_display: 'swap' }}
+  {{ settings.body_font | font_face: font_display: 'swap' }}
+  {{ body_bold | font_face: font_display: 'swap' }}
+  :root {
+    --bg: {{ settings.color_background }};
+    --ink: {{ settings.color_text }};
+    --accent: {{ settings.color_accent }};
+    --radius: {{ settings.radius }}px;
+    --heading: {{ settings.heading_font.family }}, {{ settings.heading_font.fallback_families }};
+    --heading-weight: {{ settings.heading_font.weight }};
+    --body: {{ settings.body_font.family }}, {{ settings.body_font.fallback_families }};
+  }
+{% endstyle %}
