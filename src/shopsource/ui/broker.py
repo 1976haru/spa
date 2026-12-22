@@ -58,6 +58,8 @@ class BrokerScreens(PlanScreens):
             self._stage_cards(self._broker_mall, list(zip(self._broker_mall["stages"], (
                 f"업체 {numbers['companies']}곳, 상품 {numbers['offers']}개", f"인플루언서 {numbers['influencers']}명",
                 f"진행 {numbers['open']}건, 판매 중 {numbers['selling']}건", f"끝낸 공동구매 {numbers['done']}건"), (True,) * 4, ("",) * 4)))
+            if not numbers["agreed"]:
+                self._starter_card()
             if not all(step["done"] for step in steps):
                 self._road_card(steps)
             tasks = broker.todo()
@@ -152,7 +154,7 @@ class BrokerScreens(PlanScreens):
     def _where_to_look(self, role: str) -> None:
         ui = self.ui
         with ui.expansion("어디에서 찾나요?", icon="travel_explore", value=not broker.list_partners(role)).classes("w-full"):
-            word = ui.input("찾는 상품" if role == broker.COMPANY else "찾는 분야", placeholder="예: 도마" if role == broker.COMPANY else "예: 육아").props(
+            word = ui.input("찾는 상품" if role == broker.COMPANY else "찾는 분야", placeholder="예: 도마" if role == broker.COMPANY else "예: 주방").props(
                 "outlined dense debounce=400").classes("w-64")
             box = ui.column().classes("w-full gap-3 pt-2")
 
@@ -237,6 +239,10 @@ class BrokerScreens(PlanScreens):
                 ui.label(item["name"]).classes("font-bold")
                 state = "연락을 원하지 않음" if item["refused"] else "답을 받음" if item["answered"] else f"{item['sent']}번 연락함" if item["sent"] else "아직 연락 전"
                 ui.label(f"{item['category']} · {facts} · {state}").classes("text-red-800" if item["refused"] else "ss-help")
+                if item["contact"]:
+                    ui.label(f"연락처: {item['contact']}").classes("ss-help")
+                if item["link"].startswith(("https://", "http://")):
+                    ui.link("홈페이지 열기" if item["role"] == broker.COMPANY else "계정 열기", item["link"], new_tab=True)
             with ui.row().classes("gap-2"):
                 if write and not item["refused"]:
                     if item["answered"]:
@@ -252,7 +258,7 @@ class BrokerScreens(PlanScreens):
             self._broker_draw()
 
         self._text_dialog(f"{item['name']}에 물어보는 글", broker.company_message(item["partner_id"], self.trade.licences()),
-                          "상품 이름과 좋았던 점을 직접 채우면 답을 받기 쉽습니다. 메일이나 메시지로 직접 보내고 [보냈어요]를 누르세요.", sent=sent)
+                          "[ ] 안을 채우고, 홈페이지를 본 느낌을 한 줄 더하면 답을 받기 쉽습니다. 메일이나 메시지로 직접 보내고 [보냈어요]를 누르세요.", sent=sent)
 
     def _partner_dialog(self, role: str, partner_id: int | None = None) -> None:
         ui, name = self.ui, broker.ROLE_KO[role]

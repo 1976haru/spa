@@ -11,7 +11,7 @@ import pytest
 pytest.importorskip("openpyxl")
 from openpyxl import Workbook  # noqa: E402
 
-from shopsource.trade import broker, growth  # noqa: E402
+from shopsource.trade import broker, growth, starter  # noqa: E402
 from shopsource.trade.broker import COMPANY, GENERAL_TAX, INFLUENCER, MINE, PERSON, SIMPLE_TAX, STOP, THEIRS  # noqa: E402
 from shopsource.trade.guides import GUIDES, in_order  # noqa: E402
 from shopsource.ui.hub import next_step  # noqa: E402
@@ -334,6 +334,25 @@ def test_the_same_pair_is_suggested_again_once(db):
     broker.set_refused(person, False, db)
     broker.start_deal(offer, person, db)
     assert not any("다시 열기" in item["text"] for item in broker.todo(db, later))
+
+
+def test_chosen_makers_are_added_once_and_the_letter_is_ready(db):
+    assert len(starter.MAKERS) == 10 and starter.add(db) == 10 and starter.add(db) == 0
+    companies = broker.list_partners(COMPANY, db)
+    assert [item["name"] for item in companies] == [item["name"] for item in starter.MAKERS] and {item["category"] for item in companies} == {starter.FIELD}
+    assert starter.FIELD in broker.CATEGORIES
+    text = broker.company_message(companies[0]["partner_id"], {"name": "이음"}, db)
+    assert "[" not in text and starter.MAKERS[0]["product"] in text  # nothing left to fill in
+    assert not any(item["sent"] for item in companies)
+    broker.set_refused(companies[0]["partner_id"], db=db)
+    broker.hide_partner(companies[1]["partner_id"], db)
+    assert starter.missing(db) == [] and starter.add(db) == 0  # what the operator decided stays
+    assert starter.left_per_sale(54_900) == 3993
+
+
+def test_a_maker_typed_by_hand_is_not_doubled(db):
+    broker.save_partner({"role": COMPANY, "name": "내가 적은 이름", "link": "daylock.kr"}, db=db)
+    assert starter.add(db) == 9 and "내가 적은 이름" in {item["name"] for item in broker.list_partners(COMPANY, db)}
 
 
 def test_days_places_and_material_list(db):

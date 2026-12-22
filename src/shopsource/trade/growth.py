@@ -116,8 +116,8 @@ def places(role: str, word: str = "") -> list[tuple[str, str, str]]:
     tag = "".join(char for char in word if char.isalnum())
     return [("인공에서 지금 공동구매 여는 계정 보기", "https://insta-gong.com/", "지금 여는 계정은 제안을 받을 준비가 되어 있습니다. 분야가 맞는 계정부터 적으세요."),
             ("맘캘린더에서 셀러 보기", "https://momcalendar.com/", "셀러 이름과 공동구매 날짜를 함께 봅니다. 요즘 연 분부터 고르세요."),
-            (f"인스타그램 #{tag or '육아'}공구", f"https://www.instagram.com/explore/tags/{quote((tag or '육아') + '공구')}/", "댓글에 ‘얼마예요’, ‘언제 열어요’ 같은 질문이 있는 계정이 좋습니다."),
-            ("구글에서 인스타그램 계정 찾기", google(f"site:instagram.com {word or '육아'} 공구"), "인스타그램에 들어가지 않고도 후보를 훑어볼 수 있습니다.")]
+            (f"인스타그램 #{tag or '주방'}공구", f"https://www.instagram.com/explore/tags/{quote((tag or '주방') + '공구')}/", "댓글에 ‘얼마예요’, ‘언제 열어요’ 같은 질문이 있는 계정이 좋습니다."),
+            ("구글에서 인스타그램 계정 찾기", google(f"site:instagram.com {word or '주방 살림'} 공구"), "인스타그램에 들어가지 않고도 후보를 훑어볼 수 있습니다.")]
 
 
 # ---- how much can be given away ---------------------------------------------------------------------------------

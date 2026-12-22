@@ -788,10 +788,13 @@ def _may_write(partner: dict) -> None:
 
 
 def company_message(company_id: int, seller: dict | None = None, db=None, product: str = "") -> str:
+    from . import starter
     company = get_partner(company_id, db)
     _may_write(company)
+    known = {} if product else starter.find(company["link"]) or {}
     return "\n".join([
         f"안녕하세요, {company['name']} 담당자님. 공동구매를 연결하는 {_sender(seller)}입니다.", "",
+        f"{known['hook']} 공동구매로 소개하고 싶은 상품은 {known['product']}입니다." if known else
         f"{product or '[상품 이름]'}을(를) 보고 연락드렸습니다. [이 상품이 좋았던 점 한 줄]", "",
         "저는 상품과 잘 맞는 인플루언서를 찾아 3~5일 동안 공동구매를 열어 드립니다. 팔린 만큼만 수수료를 받고, 미리 받는 비용은 없습니다.", "",
         "가능하시다면 아래 내용을 알려 주세요.", "1. 공동구매를 진행할 수 있는지", "2. 공동구매 가격과 판매 수수료(또는 공급가), 부가세 포함 여부",
@@ -967,7 +970,7 @@ def glance(db=None, today: date | None = None) -> dict:
 # The road for the first month: (key, title, what to do, where to click, how many, by which day)
 STEPS = (
     ("me", "내 정보 적기", "상호나 이름, 사업자 종류를 적습니다. 계속해서 돈을 벌 생각이면 사업자등록이 먼저입니다.", "me", 1, 1),
-    ("asked", "업체 열 곳에 물어보기", "내가 써 봤거나 잘 아는 상품부터 고르세요. 한 곳만 물으면 답이 없을 때 멈추게 됩니다.", "companies", 10, 7),
+    ("asked", "업체 열 곳에 물어보기", "골라 둔 업체 10곳을 목록에 넣고 위에서부터 물어보세요. 한 곳만 물으면 답이 없을 때 멈추게 됩니다.", "companies", 10, 7),
     ("offers", "상품과 조건 적기", "업체가 알려 준 가격과 수수료를 적으면 얼마가 남는지 바로 계산합니다. 점수가 70점이 넘는 상품을 고르세요.", "companies", 1, 10),
     ("influencers", "인플루언서 스무 명 찾기", "지금 공동구매를 여는 계정, 댓글에 구매 질문이 있는 계정부터 적습니다.", "influencers", 20, 14),
     ("sent", "제안 스무 번 보내기", "한 사람씩 첫 줄을 고쳐 직접 보냅니다. 답이 없으면 3일 뒤 한 번만 더 묻습니다.", "deals", 20, 20),

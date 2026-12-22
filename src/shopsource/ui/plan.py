@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from ..trade import broker, growth
+from ..trade import broker, growth, starter
 from ..trade.guides import COURSE_CARE, COURSE_SOURCE, FEE_GUESS
 
 CARD = "w-full p-6 gap-3"
@@ -123,6 +123,52 @@ class PlanScreens:
             for line in COURSE_CARE:
                 ui.label("• " + line)
             ui.link("한국소비자원 자료 보기", COURSE_SOURCE, new_tab=True)
+
+    # ---- where to begin, already chosen -------------------------------------------------------------------------
+
+    def _starter_card(self) -> None:
+        ui, waiting = self.ui, starter.missing()
+        with ui.card().classes(CARD):
+            ui.label(f"처음 시작할 분야를 골라 두었습니다: {starter.TITLE}").classes("ss-card-title")
+            ui.label("상품을 잘 몰라도 됩니다. 조사해서 고른 분야와 먼저 물어볼 업체입니다.").classes("ss-help")
+            for line in starter.WHY:
+                with ui.row().classes("gap-2 no-wrap items-start"):
+                    ui.icon("check").classes("text-green-700 mt-1")
+                    ui.label(line)
+            ui.label(starter.CARE).classes("text-amber-900")
+
+            async def add():
+                count = await self._call(starter.add)
+                if count:
+                    with self._host:
+                        ui.notify(f"업체 {count}곳을 목록에 넣었습니다. 위에서부터 [물어보는 글]을 눌러 보세요.", type="positive")
+                        self._go("companies")
+
+            with ui.row().classes("gap-3 flex-wrap items-center"):
+                if waiting:
+                    ui.button(f"업체 {len(waiting)}곳 내 목록에 넣기", on_click=add, icon="playlist_add").props("color=primary unelevated")
+                    ui.label("목록에 적기만 합니다. 업체에 연락이 가지 않습니다.").classes("ss-help")
+                else:
+                    ui.button("업체에 물어보러 가기", on_click=lambda: self._go("companies"), icon="edit_note").props("color=primary unelevated")
+            with ui.expansion(f"업체 {len(starter.MAKERS)}곳 미리 보기", icon="factory").classes("w-full"):
+                ui.label(f"{starter.CHECKED}에 각 홈페이지에서 확인했습니다. 아직 어느 곳과도 이야기한 적이 없습니다. "
+                         "남는 돈은 업체가 30%를 주고 인플루언서에게 20%를 줄 때의 예시입니다.").classes("ss-help")
+                for number, item in enumerate(starter.MAKERS, 1):
+                    with ui.column().classes("w-full gap-0 border-b border-slate-200 py-2"):
+                        with ui.row().classes("gap-3 items-center"):
+                            ui.link(f"{number}. {item['name']}", item["link"], new_tab=True).classes("font-semibold")
+                            if item["first"]:
+                                ui.label("먼저 물어볼 곳").classes("text-sm bg-green-100 text-green-900 rounded px-2")
+                        ui.label(item["product"] + (f" · {won(item['price'])} · 한 개 팔면 약 {won(starter.left_per_sale(item['price'], self._my_tax()))} 남음" if item["price"] else " · 가격은 물어봐야 합니다"))
+                        ui.label(item["note"]).classes("ss-help")
+            with ui.expansion("다른 분야는 왜 아닌가요?", icon="compare_arrows").classes("w-full"):
+                for name, when, text in starter.OTHERS:
+                    with ui.column().classes("w-full gap-0 border-b border-slate-200 py-2"):
+                        ui.label(f"{name} · {when}").classes("font-semibold")
+                        ui.label(text)
+                ui.label(starter.HONEST).classes("ss-help pt-2")
+                for name, address in starter.SOURCES:
+                    ui.link(name, address, new_tab=True)
 
     # ---- brokerage: texts and small tools in other places ----------------------------------------------------------
 
