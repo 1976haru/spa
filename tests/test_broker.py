@@ -11,7 +11,7 @@ import pytest
 pytest.importorskip("openpyxl")
 from openpyxl import Workbook  # noqa: E402
 
-from shopsource.trade import broker  # noqa: E402
+from shopsource.trade import broker, growth  # noqa: E402
 from shopsource.trade.broker import COMPANY, GENERAL_TAX, INFLUENCER, MINE, PERSON, SIMPLE_TAX, STOP, THEIRS  # noqa: E402
 from shopsource.trade.guides import GUIDES, in_order  # noqa: E402
 from shopsource.ui.hub import next_step  # noqa: E402
@@ -234,10 +234,129 @@ def test_road_and_first_screen(db):
     assert [step["key"] for step in steps if step["now"]] == ["me"]
     agreed(db, start=0, end=3)
     numbers = broker.glance(db)
-    assert numbers["selling"] == 1 and [step["key"] for step in broker.road(numbers, True) if step["now"]] == ["influencers"]
+    assert numbers["selling"] == 1 and [step["key"] for step in broker.road(numbers, True) if step["now"]] == ["settled"]  # an agreement finishes the search
     assert numbers["urgent"] is None  # a running sale does not hide other work
     trade = {"alerts": 0, "orders": {}, "broker": broker.glance(db, TODAY + timedelta(days=4))}
     assert next_step(None, {"price": False, "chrome": False}, 0, trade).path == "/mall/ai_group"
+
+
+def test_road_shares_the_work_over_the_days():
+    numbers = {"asked": 4, "offers": 0, "influencers": 0, "sent": 0, "agreed": 0, "settled": 0, "day": 5}
+    asked = broker.road(numbers, True)[1]
+    assert asked["now"] and asked["count"] == "4/10" and asked["today"] == 2  # six left, days 5 to 7
+    assert broker.road({**numbers, "day": 30}, True)[1]["today"] == 6
+
+
+def test_older_database_gets_the_new_columns(db):
+    from shopsource.db import connect
+    company, person, offer = setup(db)
+    with connect(db) as con:
+        for table, column, _ in broker.ADDED:
+            con.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
+    broker.install(db)
+    assert broker.get_partner(person, db)["last_buy_on"] == "" and broker.get_offer(offer, db)["market_price"] == 0
+
+
+def test_goal_is_counted_backwards():
+    plan = growth.plan(300_000, 1_500, 30, 20, 30)
+    assert (plan["items"], plan["buys"], plan["proposals"], plan["per_day"], plan["possible"]) == (200, 7, 117, 6, True)
+    assert growth.plan(300_000, 1_500, 30, 20, 30, costs=150_000)["items"] == 300
+    again = growth.plan(300_000, 1_500, 30, 20, 30, repeat_percent=50)
+    assert (again["buys"], again["fresh"]) == (7, 4) and again["proposals"] < plan["proposals"]
+    assert not growth.cases(2_000_000, 1_500)[0]["possible"]
+    assert all(lever["proposals"] < plan["proposals"] for lever in growth.levers(300_000, 1_500, 30, 20, 30))
+    for bad in ((0, 1, 1, 1, 1), (1, 0, 1, 1, 1), (1, 1, 0, 1, 1), (1, 1, 1, 0, 1), (1, 1, 1, 1, 101)):
+        with pytest.raises(ValueError):
+            growth.plan(*bad)
+    assert growth.break_even(30_000, 1_500) == 20 and growth.break_even(1, 0) is None
+
+
+def test_own_numbers_replace_guesses_only_when_there_are_enough(db):
+    company, person, offer, deal = agreed(db)
+    broker.add_log(person, broker.SENT, "", deal, db)
+    broker.add_log(person, broker.ANSWERED, "", deal, db)
+    broker.set_counts(deal, 40, 0, db)
+    broker.settle(deal, db)
+    numbers = growth.record(db)
+    assert (numbers["sent"], numbers["answered"], numbers["agreed"], numbers["sold"]) == (1, 1, 1, 40)
+    assert numbers["earned"] == broker.settlement(deal, db)["profit"] and numbers["answer_percent"] is None and numbers["sold_each"] is None
+    for index in range(19):
+        other = broker.save_partner({"role": INFLUENCER, "name": f"계정{index}"}, db=db)
+        broker.add_log(other, broker.SENT, "", broker.start_deal(offer, other, db), db)
+    numbers = growth.record(db)
+    assert numbers["answer_percent"] == 5 and numbers["agree_percent"] == 100 and "답이 적습니다" in growth.advice(numbers)
+
+
+def test_product_points_and_a_cheaper_shop_elsewhere(db):
+    *_, offer = setup(db, market_price=36000, facts=list(broker.FACTS))
+    assert broker.offer_score(broker.get_offer(offer, db)) == {"score": 100, "missing": [], "hold": "", "good": True}
+    broker.save_offer({"market_price": 29000}, offer, db)
+    rated = broker.offer_score(broker.get_offer(offer, db))
+    assert not rated["good"] and "29,000원" in rated["hold"]
+
+
+def test_accounts_selling_now_come_first(db):
+    _, person, offer = setup(db)
+    busy = broker.save_partner({"role": INFLUENCER, "name": "요즘 여는 분", "category": "육아", "last_buy_on": day(-7), "buying_questions": True}, db=db)
+    found = broker.suggest(offer, db)
+    assert found[0]["partner_id"] == busy and "요즘 공동구매를 열고 있습니다" in found[0]["reasons"]
+
+
+def test_most_that_can_be_given_away(db):
+    _, person, offer = setup(db)
+    deal = broker.get_deal(broker.start_deal(offer, person, db), db)
+    most = growth.most_for_influencer(deal)
+    keeps = lambda share: broker.preview({**deal, "influencer_percent": share}, 1000)  # noqa: E731
+    assert keeps(most)["profit"] / keeps(most)["sales"] >= 0.05 > keeps(most + 0.5)["profit"] / keeps(most + 0.5)["sales"]
+    assert growth.counter(deal, 21)["ok"]
+    high = growth.counter(deal, 30)
+    assert not high["ok"] and f"{most:g}%" in high["text"] and "30%" in high["company"] and "하늘맘" not in high["company"]
+    assert "30%" not in high["text"]  # what the company pays stays unsaid
+    assert growth.most_for_influencer({**deal, "commission_percent": 3}) is None
+
+
+def test_the_same_pair_is_suggested_again_once(db):
+    company, person, offer, deal = agreed(db)
+    broker.set_counts(deal, 12, 0, db)
+    with pytest.raises(ValueError, match="정산을 시작"):
+        growth.result_message(deal, COMPANY, db=db)
+    broker.settle(deal, db)
+    to_company, to_person = growth.result_message(deal, COMPANY, db=db), growth.result_message(deal, INFLUENCER, db=db)
+    assert "12개" in to_company and "하늘맘" not in to_company and "포근상사" not in to_person
+    for side in (COMPANY, INFLUENCER):
+        broker.record_payment(deal, side, day(0), db)
+    broker.report_tax(deal, db)
+    assert "12개" in growth.last_time(person, db) and growth.last_time(company, db) == ""
+    later = TODAY + timedelta(days=35)
+    assert broker.todo(db) == [] and "다시 열기" in broker.todo(db, later)[0]["text"] and broker.todo(db, TODAY + timedelta(days=120)) == []
+    broker.set_refused(person, db=db)
+    assert broker.todo(db, later) == []
+    broker.set_refused(person, False, db)
+    broker.start_deal(offer, person, db)
+    assert not any("다시 열기" in item["text"] for item in broker.todo(db, later))
+
+
+def test_days_places_and_material_list(db):
+    company, _, _, deal = agreed(db, start=0, end=4)
+    steps = growth.timeline(broker.get_deal(deal, db))
+    assert [when for when, _ in steps] == sorted(when for when, _ in steps) and len(steps) == 9
+    assert growth.timeline({"start_on": "", "end_on": ""}) == []
+    links = growth.places(INFLUENCER, "육아 & 살림") + growth.places(COMPANY, "나무 도마")
+    assert all(address.startswith("https://") and " " not in address for _, address, _ in links) and "/%EC%9C%A1%EC%95%84%EC%82%B4%EB%A6%BC" in links[2][1]
+    assert "10." in growth.materials_message(company, db=db)
+    broker.set_refused(company, db=db)
+    with pytest.raises(ValueError, match="원하지"):
+        growth.materials_message(company, db=db)
+
+
+def test_how_many_must_be_sold_in_any_mall():
+    plain = growth.shop_plan(300_000, 20_000, 11_000, 3_000, 10, vat=False)
+    assert plain["left"] == 4000 and plain["count"] == 75 and plain["per_day"] == 3
+    taxed = growth.shop_plan(300_000, 20_000, 11_000, 3_000, 10, 5, 3, 6_000)
+    assert round(taxed["left"], 2) == round((20_000 - 11_000 - 3_000 - 2_000 - 1_000 - 180) / 1.1, 2)
+    assert growth.shop_plan(300_000, 10_000, 9_000, 3_000, 10)["count"] is None
+    with pytest.raises(ValueError):
+        growth.shop_plan(1, 0, 0, 0, 0)
 
 
 def test_every_mall_has_a_beginner_guide():

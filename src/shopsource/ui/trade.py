@@ -13,7 +13,7 @@ from ..paths import EXPORT_DIR
 from ..pricing import channel_scope, get_policy
 from ..security import redact_text
 from ..trade import groupbuy, http, sheets, shopee, store
-from ..trade.guides import GUIDES
+from ..trade.guides import GUIDES, rows
 from ..trade.http import NeedsInput
 from ..trade.rules import FOOD_KINDS, STOP, goods_findings
 from ..trade.service import CONNECTORS, Trade, key_deadline
@@ -488,13 +488,14 @@ class TradeScreens:
             orders = (f"처리할 주문 {waiting}건", True, "/orders")
         self._stage_cards(mall, list(((mall["stages"][index], *step) for index, step in enumerate((first, price, third, orders)))))
         self._guide_card(key)
+        self._count_card(key)
         {API: self._api_desk, SHEET: self._sheet_desk, GROUP: self._group_desk, CONSIGN: self._consign_desk}[kind](mall)
 
     def _guide_card(self, key: str) -> None:
         ui, guide = self.ui, GUIDES.get(key)
         if guide:
             with ui.expansion("처음이라면 읽어 보세요", icon="menu_book").classes("w-full bg-white rounded-xl"):
-                for label, text in (("하는 일", guide.what), ("먼저 준비할 것", guide.need), ("돈이 들어오는 때", guide.money), ("첫 시도", guide.first), ("조심할 것", guide.care)):
+                for label, text in (("하는 일", guide.what), *rows(guide)):
                     with ui.row().classes("w-full gap-3 no-wrap py-1"):
                         ui.label(label).classes("font-bold").style("min-width:120px")
                         ui.label(text)

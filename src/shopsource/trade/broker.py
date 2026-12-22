@@ -134,6 +134,8 @@ CREATE TABLE IF NOT EXISTS broker_log (
 );
 CREATE INDEX IF NOT EXISTS idx_broker_log ON broker_log(partner_id,happened_on);
 """
+ADDED = (("broker_partners", "last_buy_on", "TEXT NOT NULL DEFAULT ''"), ("broker_partners", "buying_questions", "INTEGER NOT NULL DEFAULT 0"),
+         ("broker_offers", "market_price", "INTEGER NOT NULL DEFAULT 0"), ("broker_offers", "facts", "TEXT NOT NULL DEFAULT ''"))
 TERMS = ("mode", "normal_price", "price", "commission_percent", "supply_price", "ship_cost", "fee_percent", "influencer_percent", "vat_added", "tax_free")
 SENT, ANSWERED, NOTE = "SENT", "ANSWERED", "NOTE"
 
@@ -142,6 +144,9 @@ def install(db=None) -> None:
     store.install(db)
     with connect(db) as con:
         con.executescript(SCHEMA)
+        for table, column, kind in ADDED:  # databases made before these columns existed
+            if column not in {row["name"] for row in con.execute(f"PRAGMA table_info({table})")}:
+                con.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
 
 
 def _percent(value, label: str, most: float = 90) -> float:
@@ -180,7 +185,7 @@ def _same_link(link: str) -> str:
 def save_partner(values: dict, partner_id: int | None = None, db=None) -> int:
     install(db)
     current = get_partner(partner_id, db) if partner_id else {"link": "", "contact": "", "category": "기타", "followers": 0, "reactions": 0,
-                                                              "tax_type": PERSON, "memo": ""}
+                                                              "tax_type": PERSON, "memo": "", "last_buy_on": "", "buying_questions": 0}
     merged = {**current, **values}
     name, link = " ".join(str(merged.get("name") or "").split())[:80], str(merged["link"] or "").strip()[:300]
     if merged.get("role") not in ROLE_KO:
@@ -195,14 +200,15 @@ def save_partner(values: dict, partner_id: int | None = None, db=None) -> int:
         if twin:
             raise ValueError(f"이미 있는 {ROLE_KO[merged['role']]}입니다: {twin['name']}" + (" (연락을 원하지 않는 곳)" if twin["refused"] else ""))
     row = (name, link, str(merged["contact"] or "").strip()[:200], merged["category"], _count(merged["followers"], "팔로워 수"),
-           _count(merged["reactions"], "평균 반응 수"), merged["tax_type"], str(merged["memo"] or "")[:4000], utc_now())
+           _count(merged["reactions"], "평균 반응 수"), merged["tax_type"], str(merged["memo"] or "")[:4000],
+           _day(merged["last_buy_on"], "마지막 공동구매 날짜") if merged["last_buy_on"] else "", int(bool(merged["buying_questions"])), utc_now())
     with connect(db) as con:
         if partner_id:
-            con.execute("""UPDATE broker_partners SET name=?,link=?,contact=?,category=?,followers=?,reactions=?,tax_type=?,memo=?,updated_at=?,active=1
+            con.execute("""UPDATE broker_partners SET name=?,link=?,contact=?,category=?,followers=?,reactions=?,tax_type=?,memo=?,last_buy_on=?,buying_questions=?,updated_at=?,active=1
                 WHERE partner_id=?""", (*row, partner_id))
             return partner_id
-        return con.execute("""INSERT INTO broker_partners(name,link,contact,category,followers,reactions,tax_type,memo,updated_at,created_at,role)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?)""", (*row, utc_now(), merged["role"])).lastrowid
+        return con.execute("""INSERT INTO broker_partners(name,link,contact,category,followers,reactions,tax_type,memo,last_buy_on,buying_questions,updated_at,created_at,role)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""", (*row, utc_now(), merged["role"])).lastrowid
 
 
 def get_partner(partner_id: int, db=None) -> dict:
@@ -300,7 +306,7 @@ def _terms(values: dict) -> dict:
 
 def save_offer(values: dict, offer_id: int | None = None, db=None) -> int:
     install(db)
-    current = get_offer(offer_id, db) if offer_id else {"category": "기타", "link": "", "points": ""}
+    current = get_offer(offer_id, db) if offer_id else {"category": "기타", "link": "", "points": "", "market_price": 0, "facts": ""}
     merged = {**current, **values}
     name = " ".join(str(merged.get("name") or "").split())[:200]
     if not name:
@@ -310,7 +316,8 @@ def save_offer(values: dict, offer_id: int | None = None, db=None) -> int:
     if merged["category"] not in CATEGORIES:
         raise ValueError("분야를 골라 주세요.")
     row = {"company_id": merged["company_id"], "name": name, "category": merged["category"], "link": str(merged["link"] or "").strip()[:300],
-           "points": str(merged["points"] or "").strip()[:4000], **_terms(merged), "updated_at": utc_now()}
+           "points": str(merged["points"] or "").strip()[:4000], "market_price": won(merged["market_price"], "온라인 최저가"),
+           "facts": ",".join(key for key in FACTS if key in merged["facts"]), **_terms(merged), "updated_at": utc_now()}
     with connect(db) as con:
         if offer_id:
             con.execute(f"UPDATE broker_offers SET {','.join(key + '=?' for key in row)} WHERE offer_id=?", (*row.values(), offer_id))
@@ -416,11 +423,33 @@ def terms_findings(values: dict, my_tax: str = GENERAL_TAX) -> list[Finding]:
     return found
 
 
+# ---- choosing a product ----------------------------------------------------------------------------------------
+
+# What makes a product worth proposing, with its weight; a lower price than elsewhere adds up to 20 more.
+FACTS = {"tried": ("내가 직접 써 봤거나 샘플을 확인했습니다", 15), "returns": ("사이즈나 색 때문에 반품이 많이 생기는 상품이 아닙니다", 15),
+         "stock": ("업체가 준비한 수량과 보내는 날을 알려 줬습니다", 15), "proof": ("실제 구매 후기나 판매 기록이 있습니다", 15),
+         "papers": ("필요한 인증이나 신고 서류를 받았습니다", 10), "show": ("짧은 영상으로 좋은 점을 보여 줄 수 있습니다", 10)}
+GOOD_OFFER = 70
+
+
+def offer_score(offer: dict) -> dict:
+    """Points out of 100, what is still missing, and why it should wait."""
+    have = [key for key in FACTS if key in (offer.get("facts") or "")]
+    score, missing, hold = sum(FACTS[key][1] for key in have), [text for key, (text, _) in FACTS.items() if key not in have], ""
+    if not offer["market_price"]:
+        missing.insert(0, "온라인 최저가를 찾아 적기")
+    elif offer["price"] >= offer["market_price"]:
+        hold = f"온라인에서 {offer['market_price']:,}원에 살 수 있어 공동구매로 살 이유가 없습니다."
+    else:
+        score += 20 if offer["price"] <= offer["market_price"] * 0.9 else 10
+    return {"score": score, "missing": missing, "hold": hold, "good": score >= GOOD_OFFER and not hold}
+
+
 # ---- finding a fit ----------------------------------------------------------------------------------------------
 
-def suggest(offer_id: int, db=None) -> list[dict]:
+def suggest(offer_id: int, db=None, today: date | None = None) -> list[dict]:
     """Influencers for one product, best fit first, each with the reasons in words."""
-    offer, busy = get_offer(offer_id, db), {}
+    offer, busy, today = get_offer(offer_id, db), {}, today or date.today()
     for deal in list_deals(db):
         if deal["stage"] not in (DONE, STOPPED):
             busy.setdefault(deal["influencer_id"], []).append(deal)
@@ -442,6 +471,16 @@ def suggest(offer_id: int, db=None) -> list[dict]:
             reasons.append(f"글 하나에 팔로워의 {share:.1f}%가 반응합니다")
         else:
             reasons.append("팔로워와 반응 수를 적으면 더 정확합니다")
+        since = (today - date.fromisoformat(person["last_buy_on"])).days if person["last_buy_on"] else None
+        if since is not None and since <= 30:
+            score += 25
+            reasons.append("요즘 공동구매를 열고 있습니다")
+        elif since is not None and since <= 120:
+            score += 10
+            reasons.append("넉 달 안에 공동구매를 연 적이 있습니다")
+        if person["buying_questions"]:
+            score += 15
+            reasons.append("댓글에 구매 질문이 있습니다")
         if person["answered"]:
             score += 10
             reasons.append("전에 답을 준 적이 있습니다")
@@ -849,16 +888,29 @@ def ai_request(offer_id: int, db=None) -> str:
 
 # ---- what to do today ------------------------------------------------------------------------------------------------------------
 
+AGAIN_FROM, AGAIN_UNTIL = 30, 90                          # days after a sale to ask for another round
+
+
+def _may_repeat(deal: dict, deals: list[dict], refused: set[int], today: date) -> bool:
+    """It sold, some weeks passed, and nobody has started the next round yet."""
+    return (deal["stage"] == DONE and bool(deal["final_count"]) and AGAIN_FROM <= (today - date.fromisoformat(deal["end_on"])).days <= AGAIN_UNTIL
+            and not {deal["company_id"], deal["influencer_id"]} & refused
+            and not any(other["deal_id"] > deal["deal_id"] and (other["offer_id"], other["influencer_id"]) == (deal["offer_id"], deal["influencer_id"]) for other in deals))
+
+
 def todo(db=None, today: date | None = None) -> list[dict]:
     """The operator's list for today, most urgent first."""
     today = today or date.today()
-    items = []
+    items, deals = [], list_deals(db, today)
+    refused = {item["partner_id"] for role in ROLE_KO for item in list_partners(role, db, hidden=True) if item["refused"]}
 
     def add(rank: int, text: str, why: str, deal: dict):
         items.append({"rank": rank, "text": text, "why": why, "deal_id": deal["deal_id"], "title": deal["title"]})
 
-    for deal in list_deals(db, today):
+    for deal in deals:
         name = deal["influencer"]
+        if _may_repeat(deal, deals, refused, today):
+            add(35, f"{name}님과 다시 열기", f"지난번에 {deal['final_count']:,}개 팔렸습니다. 새 사람을 찾는 것보다 빠릅니다.", deal)
         if deal["stage"] == TALKING:
             if not deal["sent"]:
                 add(50, f"{name}님에게 제안 보내기", "제안 글을 복사해서 직접 보냅니다.", deal)
@@ -893,37 +945,47 @@ def todo(db=None, today: date | None = None) -> list[dict]:
     return sorted(items, key=lambda item: item["rank"])
 
 
+def _day_number(partners: list[dict], today: date | None) -> int:
+    """How many days ago the first partner was written down, counting that day as 1."""
+    first = min((item["created_at"][:10] for item in partners), default="")
+    return max(1, ((today or date.today()) - date.fromisoformat(first)).days + 1) if first else 1
+
+
 def glance(db=None, today: date | None = None) -> dict:
     """Numbers for the storefront and the first screen."""
     deals = list_deals(db, today)
     open_deals = [deal for deal in deals if deal["stage"] not in (DONE, STOPPED)]
-    tasks = todo(db, today)
+    tasks, companies, people = todo(db, today), list_partners(COMPANY, db), list_partners(INFLUENCER, db)
     return {"open": len(open_deals), "selling": sum(deal["phase"] == "판매 중" for deal in deals), "todo": len(tasks),
-            "urgent": next((item for item in tasks if item["rank"] <= 15 and item["rank"] != SELLING_RANK), None), "companies": len(list_partners(COMPANY, db)), "offers": len(list_offers(db)),
-            "influencers": len(list_partners(INFLUENCER, db)), "sent": sum(bool(deal["sent"]) for deal in deals),
+            "urgent": next((item for item in tasks if item["rank"] <= 15 and item["rank"] != SELLING_RANK), None), "companies": len(companies), "offers": len(list_offers(db)),
+            "asked": sum(bool(item["sent"]) for item in companies), "day": _day_number(companies + people, today),
+            "influencers": len(people), "sent": sum(bool(deal["sent"]) for deal in deals),
             "agreed": sum(deal["stage"] in (AGREED, SETTLING, DONE) for deal in deals), "settled": sum(deal["stage"] in (SETTLING, DONE) for deal in deals),
             "done": sum(deal["stage"] == DONE for deal in deals)}
 
 
-# The road for someone doing this for the first time: (key, title, what to do, where to click)
+# The road for the first month: (key, title, what to do, where to click, how many, by which day)
 STEPS = (
-    ("me", "내 정보 적기", "상호나 이름, 사업자 종류를 적습니다. 계속해서 돈을 벌 생각이면 사업자등록이 먼저입니다.", "me"),
-    ("companies", "업체 한 곳에 물어보기", "내가 써 봤거나 잘 아는 상품부터 고르세요. 그 상품을 만드는 작은 업체에 먼저 묻습니다.", "companies"),
-    ("offers", "상품과 조건 적기", "업체가 알려 준 가격과 수수료를 적으면 얼마가 남는지 바로 계산합니다.", "companies"),
-    ("influencers", "인플루언서 다섯 명 찾기", "팔로워 수보다 댓글이 많은 계정, 전에 공동구매를 해 본 계정이 좋습니다.", "influencers"),
-    ("sent", "제안 보내기", "한 사람씩 글을 고쳐 직접 보냅니다. 답이 없으면 3일 뒤 한 번만 더 묻습니다.", "deals"),
-    ("agreed", "글로 합의하기", "가격, 수수료, 정산일, 반품 맡는 곳을 적어 양쪽의 ‘동의합니다’를 받습니다.", "deals"),
-    ("settled", "팔고 정산하기", "업체의 주문 목록을 넣으면 받을 돈과 보낼 돈, 떼는 세금을 계산합니다.", "deals"),
+    ("me", "내 정보 적기", "상호나 이름, 사업자 종류를 적습니다. 계속해서 돈을 벌 생각이면 사업자등록이 먼저입니다.", "me", 1, 1),
+    ("asked", "업체 열 곳에 물어보기", "내가 써 봤거나 잘 아는 상품부터 고르세요. 한 곳만 물으면 답이 없을 때 멈추게 됩니다.", "companies", 10, 7),
+    ("offers", "상품과 조건 적기", "업체가 알려 준 가격과 수수료를 적으면 얼마가 남는지 바로 계산합니다. 점수가 70점이 넘는 상품을 고르세요.", "companies", 1, 10),
+    ("influencers", "인플루언서 스무 명 찾기", "지금 공동구매를 여는 계정, 댓글에 구매 질문이 있는 계정부터 적습니다.", "influencers", 20, 14),
+    ("sent", "제안 스무 번 보내기", "한 사람씩 첫 줄을 고쳐 직접 보냅니다. 답이 없으면 3일 뒤 한 번만 더 묻습니다.", "deals", 20, 20),
+    ("agreed", "글로 합의하기", "가격, 수수료, 정산일, 반품 맡는 곳을 적어 양쪽의 ‘동의합니다’를 받습니다.", "deals", 1, 25),
+    ("settled", "팔고 정산하기", "업체의 주문 목록을 넣으면 받을 돈과 보낼 돈, 떼는 세금을 계산합니다. 정산은 보통 한 달을 넘깁니다.", "deals", 1, 50),
 )
-NEEDED = {"influencers": 5}
 
 
 def road(numbers: dict, my_info: bool) -> list[dict]:
-    """The steps with what is finished; the first unfinished one is where to go now."""
+    """The steps with what is finished; the first unfinished one is where to go now.
+
+    Finding and proposing are only the way to an agreement, so one agreement finishes them all.
+    """
     counts, steps, here = {**numbers, "me": int(my_info)}, [], False
-    for key, title, text, place in STEPS:
-        done = counts[key] >= NEEDED.get(key, 1)
-        steps.append({"key": key, "title": title, "text": text, "place": place, "done": done, "now": not done and not here,
-                      "count": f"{counts[key]}/{NEEDED[key]}" if key in NEEDED and not done else ""})
+    for key, title, text, place, need, by in STEPS:
+        done = counts[key] >= need or (key in ("asked", "offers", "influencers", "sent") and counts["agreed"] > 0)
+        left, days = need - counts[key], max(1, by - counts["day"] + 1)
+        steps.append({"key": key, "title": title, "text": text, "place": place, "done": done, "now": not done and not here, "by": by,
+                      "count": f"{counts[key]}/{need}" if need > 1 and not done else "", "today": -(-left // days) if need > 1 and not done else 0})
         here = here or not done
     return steps

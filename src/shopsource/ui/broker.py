@@ -8,10 +8,11 @@ from __future__ import annotations
 from datetime import date, datetime
 
 from ..paths import EXPORT_DIR
-from ..trade import broker, groupbuy, sheets
+from ..trade import broker, groupbuy, growth, sheets
 from ..trade.guides import WORDS
+from .plan import PlanScreens
 
-PLACES = {"deals": "진행 중인 공동구매", "companies": "업체와 상품", "influencers": "인플루언서", "me": "내 정보와 도움말"}
+PLACES = {"deals": "진행 중인 공동구매", "companies": "업체와 상품", "influencers": "인플루언서", "money": "수익 계획", "me": "내 정보와 도움말"}
 CARD = "w-full p-6 gap-3"
 WHERE_TO_LOOK = {
     broker.COMPANY: ("써 봤거나 잘 아는 상품의 상세페이지 맨 아래에 있는 제휴·공급 문의", "스마트스토어의 판매자 정보에 적힌 제조사", "작은 브랜드의 인스타그램 공식 계정",
@@ -31,7 +32,7 @@ def won(value) -> str:
     return f"{value:,.0f}원"
 
 
-class BrokerScreens:
+class BrokerScreens(PlanScreens):
     """Mixed into the hub; uses its ``ui``, ``trade``, ``_host``, ``_ask``, ``_report``, ``_findings`` and ``_call``."""
 
     def _broker_desk(self, mall: dict) -> None:
@@ -64,21 +65,23 @@ class BrokerScreens:
                 self._todo_card(tasks)
             self._broker_tabs = ui.toggle(PLACES, value=self._broker_place, on_change=lambda event: self._go(event.value)).props(
                 "unelevated no-caps toggle-color=primary").classes("flex-wrap").style("scroll-margin-top:90px")
-            {"deals": self._deals_place, "companies": self._companies_place, "influencers": self._influencers_place, "me": self._me_place}[self._broker_place]()
+            {"deals": self._deals_place, "companies": self._companies_place, "influencers": self._influencers_place, "money": self._money_place, "me": self._me_place}[self._broker_place]()
 
     def _road_card(self, steps: list[dict]) -> None:
         ui = self.ui
         with ui.card().classes(CARD):
-            ui.label("처음이라면 이 순서대로 하세요").classes("ss-card-title")
-            ui.label("상품을 사 둘 필요가 없습니다. 업체와 인플루언서를 이어 주고, 팔린 만큼 수수료를 받는 일입니다.").classes("ss-help")
+            ui.label("첫 정산까지 가는 길").classes("ss-card-title")
+            ui.label("상품을 사 둘 필요가 없습니다. 업체와 인플루언서를 이어 주고, 팔린 만큼 수수료를 받는 일입니다. "
+                     "날짜는 첫 업체나 인플루언서를 적은 날부터 셉니다. 늦어져도 괜찮습니다.").classes("ss-help")
+            ui.button("돈이 되는지 먼저 계산해 보기", on_click=lambda: self._go("money"), icon="calculate").props("outline").classes("self-start")
             for number, step in enumerate(steps, 1):
                 with ui.row().classes("w-full items-start gap-3 no-wrap" + (" bg-slate-100 rounded-xl p-4" if step["now"] else " px-4")):
                     ui.icon("check_circle" if step["done"] else "arrow_circle_right" if step["now"] else "radio_button_unchecked").classes(
                         "text-2xl " + ("text-green-700" if step["done"] else "text-slate-800" if step["now"] else "text-slate-400"))
                     with ui.column().classes("gap-1 grow"):
-                        ui.label(f"{number}. {step['title']}" + (f" ({step['count']})" if step["count"] else "")).classes("font-bold" if step["now"] else "")
+                        ui.label(f"{number}. {step['title']}" + (f" ({step['count']})" if step["count"] else "") + ("" if step["done"] else f" · {step['by']}일째까지")).classes("font-bold" if step["now"] else "")
                         if step["now"]:
-                            ui.label(step["text"])
+                            ui.label(step["text"] + (f" 하루에 {step['today']}번씩이면 됩니다." if step["today"] else ""))
                             ui.button("하러 가기", on_click=lambda _, place=step["place"]: self._go(place)).props("color=primary unelevated")
 
     def _todo_card(self, tasks: list[dict]) -> None:
@@ -147,9 +150,25 @@ class BrokerScreens:
     # ---- companies and their products ------------------------------------------------------------------------------
 
     def _where_to_look(self, role: str) -> None:
-        with self.ui.expansion("어디에서 찾나요?", icon="travel_explore").classes("w-full"):
-            for line in WHERE_TO_LOOK[role]:
-                self.ui.label("• " + line)
+        ui = self.ui
+        with ui.expansion("어디에서 찾나요?", icon="travel_explore", value=not broker.list_partners(role)).classes("w-full"):
+            word = ui.input("찾는 상품" if role == broker.COMPANY else "찾는 분야", placeholder="예: 도마" if role == broker.COMPANY else "예: 육아").props(
+                "outlined dense debounce=400").classes("w-64")
+            box = ui.column().classes("w-full gap-3 pt-2")
+
+            def draw():
+                box.clear()
+                with box:
+                    for name, address, look in growth.places(role, word.value or ""):
+                        with ui.column().classes("gap-0"):
+                            ui.link(name, address, new_tab=True).classes("font-semibold")
+                            ui.label(look).classes("ss-help")
+                    for line in WHERE_TO_LOOK[role]:
+                        ui.label("• " + line)
+                    ui.label("눈으로 보고 마음에 드는 곳만 직접 적습니다. 이 프로그램은 다른 사이트의 명단을 긁어 오지 않습니다.").classes("ss-help")
+
+            word.on_value_change(draw)
+            draw()
 
     def _partner_tools(self, role: str) -> None:
         ui, name = self.ui, broker.ROLE_KO[role]
@@ -177,6 +196,7 @@ class BrokerScreens:
             for item in companies:
                 mine = sum(offer["company_id"] == item["partner_id"] for offer in offers)
                 self._partner_row(item, f"상품 {mine}개", self._company_message)
+            self._replies(broker.COMPANY)
         with ui.card().classes(CARD):
             ui.label("공동구매할 상품").classes("ss-card-title")
             if not companies:
@@ -189,6 +209,9 @@ class BrokerScreens:
                     with ui.column().classes("gap-0 grow").style("flex-basis:280px"):
                         ui.label(offer["name"]).classes("font-bold")
                         ui.label(f"{offer['company']} · {won(offer['price'])} · 100개 팔면 약 {won(left)} 남음").classes("ss-help" if left > 0 else "text-red-800")
+                        rated = broker.offer_score(offer)
+                        ui.label(rated["hold"] or f"상품 점수 {rated['score']}점" + (" · 제안해 볼 만합니다" if rated["good"] else f" · 다음에 확인할 것: {rated['missing'][0]}" if rated["missing"] else "")).classes(
+                            "text-red-800" if rated["hold"] else "text-green-800" if rated["good"] else "ss-help")
                     with ui.row().classes("gap-2"):
                         ui.button("맞는 사람 찾기", on_click=lambda _, offer_id=offer["offer_id"]: self._match_dialog(offer_id), icon="group").props("color=primary unelevated")
                         ui.button("고치기", on_click=lambda _, offer_id=offer["offer_id"]: self._offer_dialog(offer_id)).props("outline")
@@ -201,9 +224,11 @@ class BrokerScreens:
             self._partner_tools(broker.INFLUENCER)
             for item in people:
                 share = f" · 반응 {item['reactions'] / item['followers'] * 100:.1f}%" if item["followers"] and item["reactions"] else ""
-                self._partner_row(item, f"팔로워 {item['followers']:,}명{share}" if item["followers"] else "팔로워 수를 적어 주세요", None)
+                bought = f" · 마지막 공동구매 {item['last_buy_on']}" if item["last_buy_on"] else ""
+                self._partner_row(item, (f"팔로워 {item['followers']:,}명{share}" if item["followers"] else "팔로워 수를 적어 주세요") + bought, None)
             if people:
                 ui.label("제안은 [업체와 상품]에서 상품의 [맞는 사람 찾기]를 눌러 시작합니다.").classes("ss-help")
+            self._replies(broker.INFLUENCER)
 
     def _partner_row(self, item: dict, facts: str, write) -> None:
         ui = self.ui
@@ -214,7 +239,10 @@ class BrokerScreens:
                 ui.label(f"{item['category']} · {facts} · {state}").classes("text-red-800" if item["refused"] else "ss-help")
             with ui.row().classes("gap-2"):
                 if write and not item["refused"]:
-                    ui.button("물어보는 글", on_click=lambda: write(item), icon="edit_note").props("color=primary unelevated")
+                    if item["answered"]:
+                        ui.button("자료 요청 글", on_click=lambda: self._materials(item), icon="checklist").props("color=primary unelevated")
+                    else:
+                        ui.button("물어보는 글", on_click=lambda: write(item), icon="edit_note").props("color=primary unelevated")
                 ui.button("기록", on_click=lambda: self._log_dialog(item)).props("outline")
                 ui.button("고치기", on_click=lambda: self._partner_dialog(item["role"], item["partner_id"])).props("outline")
 
@@ -241,6 +269,9 @@ class BrokerScreens:
                 with ui.row().classes("w-full gap-4 flex-wrap"):
                     fields["followers"] = ui.input("팔로워 수 (예: 1.2만)", value=str(item.get("followers") or "")).classes("w-48")
                     fields["reactions"] = ui.input("글 하나의 좋아요와 댓글 수", value=str(item.get("reactions") or "")).classes("w-64")
+                with ui.row().classes("w-full gap-4 flex-wrap items-center"):
+                    fields["last_buy_on"] = ui.input("마지막으로 공동구매를 연 날 (대략)", value=item.get("last_buy_on", "")).props("type=date stack-label").classes("w-64")
+                    fields["buying_questions"] = ui.checkbox("댓글에 구매 질문이 있음 (얼마예요, 언제 열어요)", value=bool(item.get("buying_questions")))
                 fields["tax_type"] = ui.select(broker.TAX_KO, value=item.get("tax_type", broker.PERSON), label="사업자가 있나요?").classes("w-full")
             fields["memo"] = ui.textarea("메모", value=item.get("memo", "")).classes("w-full").props("autogrow")
 
@@ -360,9 +391,14 @@ class BrokerScreens:
                 about["link"] = ui.input("상품 주소", value=offer.get("link", "")).classes("w-96 max-w-full")
             about["points"] = ui.textarea("이 상품의 좋은 점 (한 줄에 하나, 업체가 확인해 준 사실만)", value=offer.get("points", "")).classes("w-full").props("autogrow")
             fields, _ = self._terms_fields(offer)
+            ui.label("팔릴 만한 상품인지 보기").classes("font-bold")
+            fields["market_price"] = ui.number("온라인에서 가장 싼 가격, 배송비 포함 (원)", value=offer.get("market_price") or None, min=0, format="%d").classes("w-80")
+            with ui.column().classes("gap-0"):
+                boxes = {key: ui.checkbox(text, value=key in offer.get("facts", "")) for key, (text, _) in broker.FACTS.items()}
 
             async def save():
-                if await self._call(broker.save_offer, {key: field.value for key, field in {**about, **fields}.items()}, offer_id):
+                values = {key: field.value for key, field in {**about, **fields}.items()} | {"facts": [key for key, box in boxes.items() if box.value]}
+                if await self._call(broker.save_offer, values, offer_id):
                     dialog.close()
                     self._broker_draw()
 
@@ -419,7 +455,8 @@ class BrokerScreens:
             self._broker_draw()
 
         again = deal["sent"] > 0
-        text = broker.reminder_message(deal_id, self.trade.licences()) if again else broker.influencer_message(deal["offer_id"], deal["influencer_id"], self.trade.licences())
+        text = broker.reminder_message(deal_id, self.trade.licences()) if again else broker.influencer_message(
+            deal["offer_id"], deal["influencer_id"], self.trade.licences(), personal=growth.last_time(deal["influencer_id"]))
         self._text_dialog(f"{deal['influencer']}님에게 보낼 글", text,
                           "한 사람씩 직접 보내세요. 같은 글을 여러 사람에게 한꺼번에 보내면 광고로 신고되거나 계정이 막힐 수 있습니다.", sent=sent)
 
@@ -472,7 +509,7 @@ class BrokerScreens:
             draw()
             self._broker_draw()
 
-        self._deal_refresh = refresh
+        self._deal_refresh, self._deal_close = refresh, dialog.close
         draw()
 
     def _step_button(self, label: str, function, *args, icon: str = "", props: str = "outline", done: str = ""):
@@ -496,6 +533,9 @@ class BrokerScreens:
             if not deal["answered"]:
                 self._step_button("답을 받았어요", broker.add_log, deal["influencer_id"], broker.ANSWERED, "답을 받음", deal_id, icon="mark_chat_read")
             ui.label(f"{deal['sent']}번 보냄" + (", 답을 받음" if deal["answered"] else "") if deal["sent"] or deal["answered"] else "아직 보내지 않음").classes("ss-help")
+        if deal["sent"] or deal["answered"]:
+            self._replies(broker.INFLUENCER)
+            self._counter_box(deal)
         ui.label("2. 조건과 날짜 정하기").classes("font-bold")
         with ui.expansion("가격과 수수료", icon="payments", value=False).classes("w-full"):
             fields, _ = self._terms_fields(deal)
@@ -561,6 +601,7 @@ class BrokerScreens:
                               check=lambda text: broker.notice_findings(text, deal["category"] in broker.FOOD_CATEGORIES))
 
         ui.button("소개 글 초안과 점검", on_click=post, icon="article").props("outline").classes("self-start")
+        self._timeline(deal)
         ui.label("판매 기록").classes("font-bold")
         ui.label("업체에서 받은 주문 목록을 넣으세요. 주문번호, 수량, 결제금액, 주문상태만 읽고 손님 이름과 주소는 저장하지 않습니다. "
                  "새 파일을 다시 넣어도 같은 주문은 한 번만 셉니다.").classes("ss-help")
@@ -686,8 +727,9 @@ class BrokerScreens:
                 ui.label(f"{broker.tax_due(deal['influencer_on']):%Y년 %m월 %d일}까지 홈택스(소득세)와 위택스(지방소득세)에 신고하고 냅니다. "
                          "같은 달 말일까지 사업소득 간이지급명세서도 내야 합니다. 날짜가 주말이면 다음 평일까지입니다.")
                 self._step_button("신고하고 냈어요", broker.report_tax, deal_id, icon="done", props="color=primary unelevated").classes("self-start")
+        self._again(deal)
         if deal["stage"] == broker.DONE:
-            ui.label("모두 끝났습니다. 잘된 점을 기록에 남기고 같은 분에게 다음 상품을 제안해 보세요.").classes("font-semibold")
+            ui.label("모두 끝났습니다.").classes("font-semibold")
         elif not deal["company_on"] and not deal["influencer_on"]:
             self._step_button("판매 기록 다시 고치기", broker.reopen, deal_id, props="flat").classes("self-start")
 
@@ -734,6 +776,7 @@ class BrokerScreens:
                     ui.label(text)
                     ui.link("공식 안내 보기", link, new_tab=True)
             ui.label("일반적인 안내입니다. 세금과 계약은 상황마다 다르니 국세청 상담(126)이나 세무사에게 확인하세요.").classes("ss-help")
+        self._course_card()
         with ui.card().classes(CARD):
             ui.label("쉬운 말 풀이").classes("ss-card-title")
             for word, meaning in WORDS.items():

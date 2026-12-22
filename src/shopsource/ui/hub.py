@@ -16,7 +16,7 @@ from ..db import connect
 from ..pricing import get_policy
 from ..trade import broker
 from ..trade import store as trade_store
-from ..trade.guides import WORDS, in_order
+from ..trade.guides import WORDS, in_order, rows
 from .broker import BrokerScreens
 from .easy import EasyScreens, duration_text, is_reference
 from .trade import KIND_OF, TradeScreens
@@ -241,7 +241,7 @@ class HubScreens(BrokerScreens, TradeScreens, EasyScreens):
             ui.label("상품을 사 두지 않아도 되고 준비할 것이 적은 순서로 놓았습니다. 한 번에 하나만 해 보고, 첫 정산까지 끝낸 다음 다음 것으로 넘어가세요.")
             for number, (key, guide) in enumerate(in_order(names), 1):
                 with ui.expansion(f"{number}. {names[key]['label']}: {guide.what}", value=number == 1).classes("w-full border-b border-slate-200"):
-                    for label, text in (("먼저 준비할 것", guide.need), ("돈이 들어오는 때", guide.money), ("첫 시도", guide.first), ("조심할 것", guide.care)):
+                    for label, text in rows(guide):
                         with ui.row().classes("w-full gap-3 no-wrap py-1"):
                             ui.label(label).classes("font-bold").style("min-width:120px")
                             ui.label(text)
@@ -301,6 +301,8 @@ class HubScreens(BrokerScreens, TradeScreens, EasyScreens):
         if mall["desk"]:
             self.desk(mall)
         else:
+            self._guide_card(key)
+            self._count_card(key)
             self._live(lambda: (self.autopilot.latest(), self._setup_state(), self._collected()),
                        lambda state, refresh: self._working_mall(mall, state, refresh))
         if mall["removable"]:
