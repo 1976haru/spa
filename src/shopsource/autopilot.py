@@ -76,7 +76,7 @@ class Autopilot:
             if not upload_confirmed:
                 raise PermissionError(f"{channel.label}에 실제로 올리려면 확인이 필요합니다.")
             missing = [store_id for store_id in stores
-                       if get_policy(store_id, currency=channel.currency, db=self.db) is None]
+                       if get_policy(store_id, currency=channel.currency, channel=channel.key, db=self.db) is None]
             if missing:
                 raise ValueError("먼저 판매가 규칙을 저장하세요.")
         options = {"route": route, "products_per_shop": limit, "copy_to_spark": bool(copy_to_spark),
@@ -341,8 +341,9 @@ class Autopilot:
     # ---- choosing products ------------------------------------------------------------------------
 
     def _sellable(self, store_id: str, options: dict) -> tuple[list[dict], dict[str, int]]:
-        currency = CHANNELS[channel_of(get_store(store_id, self.db))].currency
-        policy = get_policy(store_id, currency=currency, db=self.db)
+        channel = CHANNELS[channel_of(get_store(store_id, self.db))]
+        currency = channel.currency
+        policy = get_policy(store_id, currency=currency, channel=channel.key, db=self.db)
         with connect(self.db) as con:
             rows = con.execute("""SELECT p.id,p.asin,p.title,p.price,p.currency,p.raw_json,d.final_status,d.fit_score,
                 p.rating,p.review_count FROM products p JOIN store_product_decisions d ON d.product_id=p.id AND d.store_id=?

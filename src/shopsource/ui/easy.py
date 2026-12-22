@@ -1,4 +1,4 @@
-"""Beginner screens: home, my shops, Spark Center and first-time setup.
+"""Beginner screens: automatic run, my shops, Spark Center and first-time setup.
 
 Plain Korean, one main action per screen.  Business rules live in ``autopilot``,
 ``pricing``, ``niche_templates`` and ``design_presets``; this module only draws them.
@@ -12,12 +12,12 @@ from pathlib import Path
 from ..autopilot import (COLLECTING, DONE, EMPTY, FAILED, MAX_PER_SHOP, NEEDS_USER, QUEUED, ROUTES,
                          SPARK, UPLOAD_NEEDED, Autopilot)
 from ..capture.service import CaptureService
-from ..channels import add_mall, addable_malls, channel_of, find_route, list_malls, remove_mall
+from ..channels import channel_of, find_route
 from ..connectors.spark_desktop_staging import spark_desktop_datasets_root
 from ..design_presets import PRESETS, SHOPPER_CHECKLIST
 from ..niche_templates import NICHES, available_angles, create_shops
 from ..paths import PROJECT_ROOT
-from ..pricing import DEFAULT_POLICIES, LABELS, LABELS_KRW, compute_price, estimate_profit, get_policy, save_policy, validate_policy
+from ..pricing import DEFAULT_POLICIES, LABELS, LABELS_KRW, compute_price, cost_breakdown, get_policy, save_policy, validate_policy
 from ..security import redact_text
 from ..shopify_auth import bind_existing_app_profile, list_app_profiles, verify_and_bind_app_profile
 from ..shopify_collections import get_connection
@@ -29,6 +29,8 @@ STATUS_STYLE = {QUEUED: "bg-slate-100 text-slate-700", COLLECTING: "bg-blue-100 
                 NEEDS_USER: "bg-amber-100 text-amber-900", UPLOAD_NEEDED: "bg-violet-100 text-violet-900",
                 DONE: "bg-green-100 text-green-800", EMPTY: "bg-slate-200 text-slate-800",
                 FAILED: "bg-red-100 text-red-800"}
+MONEY_PARTS = (("cost", "사 오는 가격", "#64748b"), ("payment", "결제 수수료", "#a8b3c1"), ("platform", "쇼핑몰 수수료", "#d08a3c"),
+               ("refund", "환불 대비", "#d9c27a"), ("profit", "남는 돈", "#15803d"))
 RUN_KO = {"RUNNING": "자동 실행 중", "PAUSED": "잠시 멈춤", "FINISHED": "자동 실행이 끝났습니다", "CANCELLED": "중단했습니다"}
 
 
@@ -82,126 +84,6 @@ class EasyScreens:
 
     def _setup_state(self) -> dict[str, bool]:
         return {"price": get_policy() is not None, "chrome": self.autopilot.extension_seen()}
-
-    # ---- home ---------------------------------------------------------------------------------------
-
-    def home(self) -> None:
-        ui = self.ui
-        self._title("내 쇼핑몰", "모든 쇼핑몰을 여기서 보고, 버튼 한 번으로 자동 실행합니다.")
-        board = ui.column().classes("w-full gap-6")
-        drawn = {"key": None}
-
-        def snapshot():
-            run = self.autopilot.latest()
-            return run, self._setup_state(), list_malls()
-
-        async def refresh(force: bool = False):
-            state = await asyncio.to_thread(snapshot)
-            key = json.dumps(state, ensure_ascii=False, default=str)
-            if key != drawn["key"] or force:
-                drawn["key"] = key
-                board.clear()
-                with board:
-                    self._home_board(*state, refresh)
-
-        ui.timer(0.05, refresh, once=True)
-        ui.timer(3.0, refresh)
-
-    def _home_board(self, run, setup, malls, refresh) -> None:
-        self._mall_tiles(malls, setup, run, refresh)
-        if not all(setup.values()):
-            self._setup_hint(setup)
-        if run and run["status"] in {"RUNNING", "PAUSED"}:
-            self._run_card(run, refresh)
-        else:
-            self._start_card(refresh)
-            if run:
-                self._run_card(run, refresh)
-
-    def _mall_tiles(self, malls, setup, run, refresh) -> None:
-        ui = self.ui
-        with ui.element("div").classes("w-full grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"):
-            for mall in malls:
-                border = "border-2 border-blue-300" if mall["ready"] else "border border-slate-200 bg-slate-50"
-                with ui.card().classes(f"rounded-xl p-5 gap-2 {border}"):
-                    with ui.row().classes("w-full items-center justify-between no-wrap"):
-                        ui.label(mall["label"]).classes("ss-card-title")
-                        ui.label("사용 중" if mall["ready"] else "준비 중").classes(
-                            "rounded-full px-3 py-1 whitespace-nowrap "
-                            + ("bg-green-100 text-green-800" if mall["ready"] else "bg-slate-200 text-slate-800"))
-                    ui.label(mall["note"]).classes("ss-help")
-                    if mall["ready"]:
-                        ui.label(f"샵 {mall['shops']}개 · 준비했거나 올린 상품 {mall['products']}개").classes("font-semibold")
-                    ui.button("시작 순서 보기" if mall["ready"] else "안내 보기", icon="checklist",
-                              on_click=lambda _=None, item=mall: self._mall_dialog(item, setup, run, refresh)).props("outline")
-            with ui.card().classes("rounded-xl p-5 gap-2 border-2 border-dashed border-slate-300"):
-                ui.label("새 쇼핑몰").classes("ss-card-title")
-                ui.label("앞으로 팔고 싶은 곳을 목록에 넣어 두세요.").classes("ss-help")
-                ui.button("쇼핑몰 추가", on_click=lambda: self._add_mall_dialog(refresh), icon="add").props("color=primary")
-
-    def _mall_dialog(self, mall, setup, run, refresh) -> None:
-        ui = self.ui
-        with ui.dialog() as dialog, ui.card().classes("w-[560px] max-w-[95vw] gap-3"):
-            ui.label(mall["label"]).classes("ss-card-title")
-            if mall["ready"]:
-                own = [store for store in list_stores() if not is_reference(store) and channel_of(store["profile"]) == mall["key"]]
-                steps = (("판매가 규칙 저장하기", setup["price"], "/setup"), ("크롬 확장 프로그램 연결하기", setup["chrome"], "/setup"),
-                         ("샵 만들기", bool(own), "/shops"), ("홈에서 자동 실행 시작하기", bool(run), "/"),
-                         ("만들어진 상품 묶음 올리기", mall["products"] > 0 and not (run and run["counts"].get(UPLOAD_NEEDED)), "/spark"))
-                for number, (label, finished, path) in enumerate(steps, 1):
-                    with ui.row().classes("w-full items-center gap-2 no-wrap"):
-                        ui.icon("check_circle" if finished else "radio_button_unchecked").classes(
-                            "text-green-700" if finished else "text-amber-800")
-                        ui.label(f"{number}. {label}").classes("grow")
-                        if path == "/":
-                            ui.button("보기", on_click=dialog.close).props("flat")
-                        else:
-                            ui.button("열기", on_click=lambda _=None, target=path: ui.navigate.to(target)).props("flat")
-            else:
-                ui.label("아직 연결할 수 없습니다. 지금은 목록에만 넣어 둔 상태이고, 상품이 올라가지 않습니다.")
-                ui.label("이 쇼핑몰의 연결 방법과 규정을 조사한 뒤 기능을 붙이면 여기에 시작 순서가 나타납니다.").classes("ss-help")
-
-                async def drop():
-                    await self._call(remove_mall, mall["key"])
-                    dialog.close()
-                    await refresh(True)
-
-                ui.button("목록에서 빼기", on_click=drop, icon="remove").props("flat color=negative")
-            ui.button("닫기", on_click=dialog.close).props("flat")
-        dialog.on("hide", dialog.delete)
-        dialog.open()
-
-    def _add_mall_dialog(self, refresh) -> None:
-        ui = self.ui
-        with ui.dialog() as dialog, ui.card().classes("w-[560px] max-w-[95vw] gap-3"):
-            ui.label("쇼핑몰 추가").classes("ss-card-title")
-            choice = ui.select({**addable_malls(), "": "직접 이름 쓰기"}, label="쇼핑몰 고르기",
-                               value=next(iter(addable_malls()), "")).classes("w-full")
-            name = ui.input("쇼핑몰 이름", placeholder="새로 배운 쇼핑몰 이름").classes("w-full")
-            name.bind_visibility_from(choice, "value", backward=lambda value: not value)
-            ui.label("목록에 '준비 중'으로 들어갑니다. 실제 판매 기능은 연결 방법을 조사한 뒤 하나씩 붙입니다.").classes("ss-help")
-
-            async def add():
-                if await self._call(add_mall, choice.value or "", name=name.value or ""):
-                    dialog.close()
-                    await refresh(True)
-
-            with ui.row().classes("w-full justify-end"):
-                ui.button("취소", on_click=dialog.close).props("flat")
-                ui.button("추가", on_click=add, icon="add").props("color=primary")
-        dialog.on("hide", dialog.delete)
-        dialog.open()
-
-    def _setup_hint(self, setup) -> None:
-        ui = self.ui
-        with ui.card().classes("w-full rounded-xl border-2 border-amber-300 bg-amber-50 p-5"):
-            ui.label("시작 전에 한 번만 해 주세요").classes("ss-card-title")
-            for key, label in (("price", "판매가 규칙 저장하기"), ("chrome", "크롬 확장 프로그램 연결하기 (크롬이 켜져 있어야 합니다)")):
-                with ui.row().classes("items-center gap-2"):
-                    ui.icon("check_circle" if setup[key] else "radio_button_unchecked").classes(
-                        "text-green-700" if setup[key] else "text-amber-800")
-                    ui.label(label)
-            ui.button("처음 설정 열기", on_click=lambda: ui.navigate.to("/setup"), icon="settings").props("color=primary")
 
     def _start_card(self, refresh) -> None:
         ui = self.ui
@@ -460,8 +342,8 @@ class EasyScreens:
             board.clear()
             with board:
                 if not waiting:
-                    ui.label("올릴 묶음이 없습니다. 홈에서 자동 실행을 시작하면 여기에 나타납니다.")
-                    ui.button("홈으로", on_click=lambda: ui.navigate.to("/"), icon="home").props("outline")
+                    ui.label("올릴 묶음이 없습니다. 자동 실행을 시작하면 여기에 나타납니다.")
+                    ui.button("자동 실행으로 가기", on_click=lambda: ui.navigate.to("/mall/shopify"), icon="play_arrow").props("outline")
                     return
                 with ui.row().classes("w-full items-center justify-between"):
                     ui.label(f"올릴 묶음 {len(waiting)}개").classes("ss-card-title")
@@ -511,69 +393,82 @@ class EasyScreens:
 
     def setup(self) -> None:
         self._title("처음 설정", "위에서부터 차례로 한 번만 하면 됩니다.")
-        self._price_card("USD", "1. 판매가 규칙", "아마존 가격에 수수료와 이익을 더해 판매가를 자동으로 정합니다. "
+        self._price_card("USD", "1. 얼마를 남길까요?", "아마존 가격에 수수료와 이익을 더해 판매가를 자동으로 정합니다. "
                          "수수료는 예상값이니 본인 결제 회사와 쇼피파이 요금제에 맞게 고치세요.")
         self._chrome_card()
         self._spark_card()
-        with self.ui.expansion("한국 쇼핑몰을 준비한다면: 원화 판매가 규칙", icon="payments").classes("w-full"):
-            self._price_card("KRW", "원화 판매가 규칙", "공급가에 수수료와 이익을 더해 원화 판매가를 정합니다. 수수료는 임시값이니 "
-                             "쇼핑몰을 연결할 때 실제 수수료로 고치세요. 쇼피파이 샵에는 영향이 없습니다.")
 
-    def _price_card(self, currency: str, title: str, help_text: str) -> None:
-        ui, saved = self.ui, get_policy(currency=currency)
-        won = currency == "KRW"
+    def _price_card(self, currency: str, title: str, help_text: str, scope: str | None = None) -> None:
+        """Price rule with a live example that shows where the money goes."""
+        ui, won = self.ui, currency == "KRW"
+        saved = get_policy(scope, currency=currency)
         policy, labels = saved or dict(DEFAULT_POLICIES[currency]), LABELS_KRW if won else LABELS
         endings = {900.0: "900원으로 끝내기", 500.0: "500원으로 끝내기", 0.0: "000원으로 끝내기"} if won else {
             0.99: "$ .99로 끝내기", 0.95: "$ .95로 끝내기", 0.0: "$ .00으로 끝내기"}
-        with ui.card().classes("w-full rounded-xl border border-slate-200 p-5 gap-3"):
+        money = (lambda value: f"{value:,.0f}원") if won else (lambda value: f"${value:,.2f}")
+        fields = {}
+
+        def values():
+            return {**{key: item.value for key, item in fields.items()}, "currency": currency}
+
+        def show():
+            if len(fields) < len(DEFAULT_POLICIES[currency]):
+                return
+            margin_text.set_text(f"{labels['margin_percent']} {fields['margin_percent'].value:g}%")
+            bar.clear(); legend.clear()
+            try:
+                rule = validate_policy(values())
+                price = compute_price(cost.value, rule, currency)
+            except ValueError as exc:
+                result.set_text("—"); note.set_text(str(exc)); return
+            if price is None:
+                result.set_text("—"); note.set_text("사 오는 가격을 넣어 주세요."); return
+            result.set_text(money(price))
+            parts = cost_breakdown(cost.value, price, rule)
+            note.set_text(f"하나 팔면 {money(parts['profit'])}이 남습니다. 광고비와 세금은 빼지 않은 금액입니다.")
+            for key, label, color in MONEY_PARTS:
+                share = max(0.0, parts[key])
+                if not share:
+                    continue
+                with bar:
+                    ui.element("div").style(f"flex:{share / price:.4f};background:{color}")
+                with legend, ui.row().classes("items-center gap-2 no-wrap"):
+                    ui.element("span").classes("money-key").style(f"background:{color}")
+                    ui.label(f"{label} {money(share)}")
+
+        with ui.card().classes("w-full p-6 gap-4"):
             ui.label(title).classes("ss-card-title")
             ui.label(help_text).classes("ss-help")
-            fields = {}
-
-            def field(key):
-                if key == "ending":
-                    fields[key] = ui.select(endings, value=policy[key], label=labels[key], on_change=lambda: show()).classes("w-56")
-                else:
-                    fields[key] = ui.number(labels[key], value=policy[key], min=0, step=0.5 if not won or key.endswith("percent") else 100, on_change=lambda: show()).classes("w-56")
-
-            with ui.row().classes("w-full gap-4 flex-wrap"):
-                for key in ("margin_percent", "min_profit", "ending"):
-                    field(key)
-            with ui.expansion("수수료 자세히", icon="tune").classes("w-full"):
+            with ui.row().classes("w-full items-end gap-x-10 gap-y-4 flex-wrap"):
+                cost = ui.number("사 오는 가격 (원)" if won else "사 오는 가격 ($)", value=10000 if won else 30, min=0,
+                                 step=1000 if won else 1, on_change=show).classes("w-44")
+                with ui.column().classes("gap-0"):
+                    ui.label("이 가격에 파세요").classes("ss-help")
+                    result = ui.label("").classes("hub-figure")
+            bar = ui.element("div").classes("money-bar")
+            legend = ui.row().classes("gap-x-6 gap-y-1 flex-wrap")
+            note = ui.label("").classes("font-semibold")
+            with ui.column().classes("w-full gap-0"):
+                margin_text = ui.label("").classes("font-semibold")
+                fields["margin_percent"] = ui.slider(min=0, max=70, step=1, value=min(70, policy["margin_percent"]), on_change=show).props(
+                    f'aria-label="{labels["margin_percent"]}"')
+            with ui.expansion("수수료와 끝자리 고치기", icon="tune").classes("w-full"):
                 with ui.row().classes("w-full gap-4 flex-wrap"):
-                    for key in ("payment_fee_percent", "payment_fee_fixed", "platform_fee_percent", "refund_buffer_percent", "extra_cost"):
-                        field(key)
-            example = ui.label("").classes("font-semibold")
-
-            def values():
-                return {**{key: item.value for key, item in fields.items()}, "currency": currency}
-
-            def show():
-                if len(fields) < len(DEFAULT_POLICIES[currency]):
-                    return
-                try:
-                    rule = validate_policy(values())
-                except ValueError as exc:
-                    example.set_text(str(exc)); return
-                parts = []
-                for cost in ((10000, 30000) if won else (30, 60)):
-                    price = compute_price(cost, rule, currency)
-                    profit = estimate_profit(cost, price, rule)
-                    parts.append(f"공급가 {cost:,}원 → 판매가 {price:,.0f}원 (예상 이익 {profit:,.0f}원)" if won else
-                                 f"아마존 ${cost} → 판매가 ${price:.2f} (예상 이익 ${profit:.2f})")
-                example.set_text(" · ".join(parts))
-
+                    for key in ("platform_fee_percent", "payment_fee_percent", "payment_fee_fixed", "refund_buffer_percent", "extra_cost", "min_profit"):
+                        step = 0.5 if not won or key.endswith("percent") else 100
+                        fields[key] = ui.number(labels[key], value=policy[key], min=0, step=step, on_change=show).classes("w-56")
+                    fields["ending"] = ui.select(endings, value=policy["ending"] if policy["ending"] in endings else next(iter(endings)),
+                                                 label=labels["ending"], on_change=show).classes("w-56")
             show()
 
             async def save():
-                if await self._call(save_policy, values()):
-                    ui.notify("판매가 규칙을 저장했습니다. " + ("원화 샵에만 적용됩니다." if won else "모든 쇼피파이 샵에 적용됩니다."), type="positive")
+                if await self._call(save_policy, values(), store_id=scope):
+                    ui.notify("저장했습니다. 앞으로 이 규칙으로 가격을 계산합니다.", type="positive")
                     state.set_text("저장됨")
 
             with ui.row().classes("items-center gap-3"):
-                ui.button("이 규칙으로 저장", on_click=save, icon="save").props("color=primary")
+                ui.button("이대로 저장", on_click=save, icon="save").props("color=primary unelevated")
                 state = ui.label("저장됨" if saved else "아직 저장하지 않았습니다").classes("ss-help")
-            ui.label("예상 이익에는 광고비와 세금이 들어 있지 않습니다.").classes("ss-help")
 
     def _chrome_card(self) -> None:
         ui = self.ui

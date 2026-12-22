@@ -34,9 +34,8 @@ body, .q-field, .q-table { font-size:var(--ss-body) !important; line-height:1.55
 </style>
 """
 BEGINNER_NAV_GROUPS = (
-    ("홈", (("/","home","홈"),)),
-    ("내 샵", (("/shops","storefront","내 샵"),)),
-    ("스파크센터", (("/spark","outbox","스파크센터"),)),
+    ("상점가", (("/","storefront","상점가"),)),
+    ("쇼피파이", (("/shops","store","내 샵"),("/spark","outbox","스파크센터"))),
     ("모은 상품", (("/products","inventory_2","모은 상품"),)),
     ("처음 설정", (("/setup","settings","처음 설정"),)),
 )

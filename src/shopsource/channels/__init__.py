@@ -6,6 +6,7 @@ To support a new mall, write one module with its ``Route`` objects and list the 
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from dataclasses import dataclass, field
@@ -13,6 +14,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ..db import connect, init_db, utc_now
+from ..store_portfolio import store_metadata
 from . import shopify
 
 DEFAULT_CHANNEL = "shopify"
@@ -42,25 +44,31 @@ class Channel:
     label: str
     currency: str
     note: str
+    color: str = "#475569"                  # storefront colour; dark enough for white text
+    stages: tuple[str, str, str, str] = ("상품 모으기", "가격 정하기", "올리기", "주문 처리")
     routes: tuple[Route, ...] = field(default=())
+    on_street: bool = True                  # False: offered under "새 쇼핑몰 들이기" only
 
     @property
     def ready(self) -> bool:
         return bool(self.routes)
 
 
+_CONSIGNMENT = ("공급처 상품 고르기", "가격 정하기", "올리기", "공급처에 주문 넘기기")
+_GROUP_BUY = ("상품 고르기", "가격 정하기", "사람 모으기", "마감하고 정산하기")
 CHANNELS: dict[str, Channel] = {channel.key: channel for channel in (
-    Channel("shopify", "쇼피파이", "USD", "미국 손님에게 파는 내 샵", (
+    Channel("shopify", "쇼피파이", "USD", "미국 손님에게 파는 내 샵", "#0f766e", routes=(
         Route("SPARK", "스파크센터", shopify.deliver_spark),
         Route("SHOPIFY_DRAFT", "쇼피파이 (비공개 초안)", shopify.deliver_draft, live=True, connected=shopify.is_connected),
     )),
-    # Planned in roadmap order.  They have no routes yet, so nothing can be sent to them.
-    Channel("smartstore", "스마트스토어", "KRW", "네이버에서 한국 손님에게 판매"),
-    Channel("coupang", "쿠팡", "KRW", "쿠팡에서 한국 손님에게 판매"),
-    Channel("ai_brokerage", "AI 공동중개몰", "KRW", "사업 방식을 먼저 정리한 뒤 연결"),
-    Channel("shopee", "쇼피 역직구", "KRW", "해외 손님에게 판매, 나라별 돈 단위는 연결할 때 결정"),
-    Channel("consignment", "건강식품·농수산물 위탁", "KRW", "공급처가 대신 보내 주는 판매"),
-    Channel("danggeun", "당근 공동구매", "KRW", "동네 손님을 모아 함께 구매"),
+    # A mall without routes has its place on the street, but nothing can be sent to it.
+    Channel("shopee", "쇼피", "KRW", "해외 손님에게 파는 역직구", "#c2410c"),
+    Channel("coupang", "쿠팡", "KRW", "쿠팡에서 한국 손님에게", "#b4134f"),
+    Channel("smartstore", "스마트스토어", "KRW", "네이버에서 한국 손님에게", "#15803d"),
+    Channel("ai_group", "AI 공동구매", "KRW", "사람을 모아 함께 싸게", "#6d4ad6", _GROUP_BUY),
+    Channel("health", "건강식품", "KRW", "공급처가 대신 보내는 위탁", "#1d5fbf", _CONSIGNMENT),
+    Channel("farm", "농수산물", "KRW", "산지에서 바로 보내는 위탁", "#8a5a0a", _CONSIGNMENT),
+    Channel("danggeun", "당근 공동구매", "KRW", "동네 손님을 모아 함께", "#a8420f", _GROUP_BUY, on_street=False),
 )}
 
 
@@ -84,26 +92,28 @@ def route_labels() -> dict[str, str]:
 # ---- the operator's own list of malls -------------------------------------------------------
 
 def list_malls(db=None) -> list[dict]:
-    """Malls shown on the home screen: every working one plus those the operator added."""
+    """Every mall on the street, in catalogue order, then the ones the operator added."""
     init_db(db)
     with connect(db) as con:
-        added = con.execute("SELECT channel_key,label FROM sales_channels ORDER BY rowid").fetchall()
+        added = {row["channel_key"]: row["label"] for row in
+                 con.execute("SELECT channel_key,label FROM sales_channels ORDER BY rowid")}
         shops = con.execute("SELECT store_id,profile_json FROM stores WHERE enabled=1").fetchall()
         sent = dict(con.execute("SELECT store_id,COUNT(*) FROM autopilot_shipments GROUP BY store_id").fetchall())
     counts: dict[str, list[int]] = {}
     for shop in shops:
+        if store_metadata(shop["store_id"]).get("role") == "GOLDEN_REFERENCE":
+            continue  # kept as an example, never run
         total = counts.setdefault(channel_of(json.loads(shop["profile_json"])), [0, 0])
         total[0] += 1
         total[1] += sent.get(shop["store_id"], 0)
-    malls = [{"key": channel.key, "label": channel.label, "note": channel.note, "ready": True}
-             for channel in CHANNELS.values() if channel.ready]
-    for row in added:
-        channel = CHANNELS.get(row["channel_key"])
-        if channel is None or not channel.ready:
-            malls.append({"key": row["channel_key"], "label": channel.label if channel else row["label"],
-                          "note": channel.note if channel else "직접 추가한 쇼핑몰", "ready": False})
-    return [{**mall, "shops": counts.get(mall["key"], [0, 0])[0], "products": counts.get(mall["key"], [0, 0])[1]}
-            for mall in malls]
+    street = [channel for channel in CHANNELS.values() if channel.on_street]
+    fixed = {channel.key for channel in street}
+    street += [CHANNELS.get(key) or Channel(key, label, "KRW", "직접 들인 쇼핑몰")
+               for key, label in added.items() if key not in fixed]
+    return [{"key": channel.key, "label": channel.label, "note": channel.note, "color": channel.color,
+             "currency": channel.currency, "stages": list(channel.stages), "ready": channel.ready,
+             "removable": channel.key not in fixed, "shops": counts.get(channel.key, [0, 0])[0],
+             "products": counts.get(channel.key, [0, 0])[1]} for channel in street]
 
 
 def addable_malls(db=None) -> dict[str, str]:
@@ -112,7 +122,7 @@ def addable_malls(db=None) -> dict[str, str]:
 
 
 def add_mall(key: str = "", *, name: str = "", db=None) -> dict:
-    """Put a planned mall, or one the operator names, on the home screen."""
+    """Give an optional mall, or one the operator names, a place on the street."""
     malls = list_malls(db)
     if key:
         if key not in CHANNELS:
@@ -123,7 +133,7 @@ def add_mall(key: str = "", *, name: str = "", db=None) -> dict:
         if not 1 <= len(label) <= 40:
             raise ValueError("쇼핑몰 이름을 1~40자로 입력하세요.")
         known = next((item.key for item in CHANNELS.values() if item.label == label), None)
-        key = known or "custom_" + label.casefold()
+        key = known or "custom_" + hashlib.sha256(label.casefold().encode("utf-8")).hexdigest()[:10]
     if any(mall["key"] == key for mall in malls):
         raise ValueError(f"이미 있는 쇼핑몰입니다: {label}")
     with connect(db) as con:
@@ -132,9 +142,9 @@ def add_mall(key: str = "", *, name: str = "", db=None) -> dict:
 
 
 def remove_mall(key: str, db=None) -> None:
-    """Take a not-yet-working mall off the home screen."""
-    if key in CHANNELS and CHANNELS[key].ready:
-        raise ValueError("사용 중인 쇼핑몰은 목록에서 뺄 수 없습니다.")
+    """Take a mall the operator added off the street."""
+    if key in CHANNELS and CHANNELS[key].on_street:
+        raise ValueError("기본 쇼핑몰은 뺄 수 없습니다.")
     init_db(db)
     with connect(db) as con:
         con.execute("DELETE FROM sales_channels WHERE channel_key=?", (key,))

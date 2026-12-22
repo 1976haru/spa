@@ -93,6 +93,20 @@ def _scope(store_id: str | None, currency: str) -> str:
     return GLOBAL_SCOPE if currency == "USD" else f"{GLOBAL_SCOPE}{currency}"
 
 
+def channel_scope(channel: str) -> str:
+    """Pass this as ``store_id`` to save one rule for a whole mall."""
+    return f"@{channel}"
+
+
+def cost_breakdown(cost, price, policy: dict) -> dict[str, float]:
+    """Where every bit of the selling price goes; the parts add up to the price."""
+    parts = {"cost": float(cost) + policy["extra_cost"],
+             "payment": price * policy["payment_fee_percent"] / 100 + policy["payment_fee_fixed"],
+             "platform": price * policy["platform_fee_percent"] / 100,
+             "refund": price * policy["refund_buffer_percent"] / 100}
+    return {**parts, "profit": price - sum(parts.values())}
+
+
 def save_policy(values: dict | None = None, *, store_id: str | None = None, db=None) -> dict:
     """Persist an operator-confirmed policy, for one store or for every store."""
     policy = validate_policy(values)
@@ -104,16 +118,17 @@ def save_policy(values: dict | None = None, *, store_id: str | None = None, db=N
     return policy
 
 
-def get_policy(store_id: str | None = None, *, currency: str = "USD", db=None) -> dict | None:
-    """Return the store policy, else the shared one for that currency, else ``None`` (nothing confirmed)."""
+def get_policy(store_id: str | None = None, *, currency: str = "USD", channel: str | None = None, db=None) -> dict | None:
+    """Return the rule of the store, else of its mall, else the shared one, else ``None`` (nothing confirmed)."""
+    mall = channel_scope(channel) if channel else None
     shared = _scope(None, currency)
     with connect(db) as con:  # read only: callers may hold an open write transaction
         if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='store_pricing_policies'").fetchone():
             return None
         rows = {row["scope"]: row["policy_json"] for row in con.execute(
-            "SELECT scope,policy_json FROM store_pricing_policies WHERE scope IN (?,?)",
-            (store_id or shared, shared))}
-    for scope in (store_id, shared):
+            "SELECT scope,policy_json FROM store_pricing_policies WHERE scope IN (?,?,?)",
+            (store_id or shared, mall or shared, shared))}
+    for scope in (store_id, mall, shared):
         if scope in rows:
             policy = validate_policy(json.loads(rows[scope]))
             if policy["currency"] == currency:

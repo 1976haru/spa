@@ -69,13 +69,15 @@ from .v2_service import (
     dashboard_data, get_app_setting, list_recent_errors, list_sourcing_runs, list_stores, set_app_settings,
     open_package, product_detail, product_page,
 )
+from ..channels import DEFAULT_CHANNEL, list_malls
 from .beginner import BEGINNER_NAV_GROUPS, GLOBAL_UI_CSS
-from .easy import EasyScreens
+from .hub import HUB_CSS, HubScreens
 from .production_control_center import (GATE_ACTION_REGISTRY, gate_board_rows,
     production_summary, resolve_gate_click)
 
 NAV_ITEMS = [
-    ("/", "home", "홈"),
+    ("/", "storefront", "상점가"),
+    ("/mall/{key}", "store", "쇼핑몰"),
     ("/shops", "storefront", "내 샵"),
     ("/spark", "outbox", "스파크센터"),
     ("/setup", "settings", "처음 설정"),
@@ -275,12 +277,20 @@ class OperatorUI:
 
     def _register_pages(self):
         for path, _icon, title in NAV_ITEMS:
+            if path == "/mall/{key}":
+                self.ui.page(path)(self._mall_page)
+                continue
             self.ui.page(path)(lambda path=path, title=title: self._page(path, title))
 
-    def _page(self, path: str, title: str):
+    def _mall_page(self, key: str):
+        self._page("/mall/{key}", "쇼핑몰", mall_key=key)
+
+    def _page(self, path: str, title: str, mall_key: str = ""):
         ui = self.ui
         init_db()
-        ui.add_head_html(GLOBAL_UI_CSS)
+        ui.add_head_html(GLOBAL_UI_CSS + HUB_CSS)
+        ui.page_title("통합쇼핑몰")
+        hub = HubScreens(ui)
         logging.getLogger().setLevel(getattr(logging, str(get_app_setting("log_level", "INFO")).upper(), logging.INFO))
         if get_app_setting("theme", "Light") == "Dark":
             ui.dark_mode().enable()
@@ -288,40 +298,37 @@ class OperatorUI:
             ui.dark_mode().disable()
         ui.colors(primary="#2563eb", secondary="#475569", accent="#14b8a6",
                   positive="#16a34a", negative="#dc2626", warning="#d97706")
-        ui.query("body").classes("bg-slate-50 ss-comfortable")
-        with ui.left_drawer(value=True).classes("bg-slate-950 text-white w-64"):
-            ui.label("ShopSource Studio").classes("text-xl font-bold px-3 py-5")
-            ui.separator().classes("bg-slate-700")
-            for group, entries in BEGINNER_NAV_GROUPS:
-                if len(entries) == 1:
-                    href, icon, label = entries[0]
-                    ui.link(label, href).classes("w-full rounded-lg px-4 py-3 text-slate-200 hover:bg-slate-800" + (" bg-slate-800" if path == href else "")).props(f"icon={icon}")
-                else:
-                    with ui.expansion(group, icon=entries[0][1], value=any(path == x[0] for x in entries)).classes("w-full text-slate-200"):
-                        for href, icon, label in entries:
-                            ui.link(label, href).classes("w-full rounded-lg px-5 py-2 text-slate-200 hover:bg-slate-800" + (" bg-slate-800" if path == href else "")).props(f"icon={icon}")
-            with ui.expansion("전문가 메뉴 보기", icon="settings", value=False).classes("w-full text-slate-300"):
+        ui.query("body").classes("hub-page ss-comfortable")
+        simple = path in {"/", "/mall/{key}", "/shops", "/spark", "/setup"}  # these screens cover every shop at once
+        drawer = ui.left_drawer(value=None).classes("bg-white gap-1 p-4").props("width=264 breakpoint=900 bordered")
+        with drawer:
+            hub.menu(path, mall_key)
+            with ui.expansion("전문가 메뉴 보기", icon="build", value=False).classes("w-full text-slate-600 mt-2").props("dense"):
                 beginner_routes={entry[0] for _group,entries in BEGINNER_NAV_GROUPS for entry in entries}
                 for href, icon, label in NAV_ITEMS:
-                    if href not in beginner_routes:
-                        ui.link(label, href).classes("w-full rounded-lg px-5 py-2 text-slate-300 hover:bg-slate-800").props(f"icon={icon}")
-        with ui.header().classes("bg-white text-slate-900 border-b border-slate-200 items-center"):
-            ui.label(title).classes("text-lg font-semibold")
+                    if href not in beginner_routes and "{" not in href:
+                        ui.link(label, href).classes("block w-full rounded-lg px-4 py-2 text-slate-700 no-underline hover:bg-slate-100")
+        with ui.header().classes("bg-white items-center px-4").style("border-bottom:1px solid #d9e0e8"):
+            ui.button(icon="menu", on_click=drawer.toggle).props('flat round dense color=grey-9 aria-label="메뉴"')
+            ui.link("통합쇼핑몰", "/").classes("hub-brand no-underline")
             ui.space()
-            if path not in {"/", "/shops", "/spark", "/setup"}:  # those screens cover every shop at once
+            if not simple:
+                ui.label(title).classes("text-slate-700 font-semibold")
                 self.stores = list_stores()
                 options = {store["store_id"]: selector_label(store["profile"], store_metadata(store["store_id"])) for store in self.stores}
                 ui.select(options, value=self.current_store, label="샵 고르기").classes("w-64").on_value_change(
                     lambda event: self._set_store(event.value, path)
                 )
-        with ui.column().classes("w-full max-w-[1600px] mx-auto p-6 gap-6"):
+        with ui.column().classes("w-full mx-auto p-4 sm:p-7 gap-6 " + ("hub-plain max-w-[1180px]" if simple else "max-w-[1600px]")):
             if path == "/completion": self._store_completion()
             elif path == "/production": self._production_golden_path()
             elif path == "/source-safety": self._source_safety()
-            elif path == "/": EasyScreens(ui).home()
-            elif path == "/shops": EasyScreens(ui).shops()
-            elif path == "/spark": EasyScreens(ui).spark()
-            elif path == "/setup": EasyScreens(ui).setup()
+            elif path == "/": hub.home()
+            elif path == "/mall/{key}": hub.mall(mall_key)
+            elif path in {"/shops", "/spark"}:
+                hub.mall_header(next(mall for mall in list_malls() if mall["key"] == DEFAULT_CHANNEL), path)
+                hub.shops() if path == "/shops" else hub.spark()
+            elif path == "/setup": hub.setup()
             elif path == "/dashboard": self._dashboard()
             elif path == "/build": self._store_build()
             elif path == "/pilot": self._shopify_pilot()
@@ -1203,8 +1210,8 @@ class OperatorUI:
         ui = self.ui
         self._heading("샵 하나를 단계별로 만들기", "전문가용 화면입니다. 비용이나 실제 외부 변경에서만 멈춥니다.")
         with ui.card().classes("w-full rounded-xl border-2 border-blue-200 p-5"):
-            ui.label("여러 샵을 한 번에 자동 실행하려면 홈 화면을 쓰세요.").classes("font-semibold")
-            ui.button("홈에서 자동 실행",on_click=lambda:ui.navigate.to("/"),icon="play_arrow").props("color=primary")
+            ui.label("여러 샵을 한 번에 자동 실행하려면 쇼피파이 화면을 쓰세요.").classes("font-semibold")
+            ui.button("자동 실행으로 가기",on_click=lambda:ui.navigate.to("/mall/shopify"),icon="play_arrow").props("color=primary")
         with ui.expansion("전문가 구축 설정",icon="tune",value=False).classes("w-full"):
             ui.label("아래 기존 단계별 설정은 전문가용입니다.").classes("ss-help")
         ui.label("실제 소싱·Shopify 쓰기·유료 이미지 생성은 LIVE 실행과 해당 옵션을 모두 선택해야 합니다. Navigation/Theme 쓰기는 별도 확인을 거치며 지원되지 않는 테마는 수동 단계로 남습니다.").classes("text-sm text-amber-800")
@@ -5443,7 +5450,7 @@ def main():
     loop = AutopilotLoop()
     app.on_startup(loop.start)
     app.on_shutdown(loop.stop)
-    ui.run(title="ShopSource Studio", host=args.host, port=args.port, reload=False, show=not args.no_browser)
+    ui.run(title="통합쇼핑몰", host=args.host, port=args.port, reload=False, show=not args.no_browser)
 
 
 if __name__ == "__main__":

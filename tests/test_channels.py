@@ -11,9 +11,11 @@ from shopsource.autopilot import DONE, ROUTES, UPLOAD_NEEDED, Autopilot
 from shopsource.channels import (CHANNELS, Channel, Route, add_mall, addable_malls, find_route, list_malls,
                                  remove_mall)
 from shopsource.channels.shopify import Delivery
+from shopsource.design_presets import contrast_ratio
 from shopsource.db import connect, init_db, upsert_store
 from shopsource.niche_templates import build_profile
-from shopsource.pricing import compute_price, estimate_profit, get_policy, resolve_price, save_policy, validate_policy
+from shopsource.pricing import channel_scope, compute_price, cost_breakdown, estimate_profit, get_policy, resolve_price, save_policy, validate_policy
+from shopsource.ui.hub import next_step
 
 
 @pytest.fixture
@@ -34,19 +36,56 @@ def test_only_shopify_can_be_sent_to_today():
         find_route("smartstore")
 
 
+STREET = ["쇼피파이", "쇼피", "쿠팡", "스마트스토어", "AI 공동구매", "건강식품", "농수산물"]
+
+
+def test_every_mall_stands_on_the_street_from_the_start(db):
+    malls = list_malls(db)
+    assert [mall["label"] for mall in malls] == STREET
+    assert all(len(mall["stages"]) == 4 for mall in malls) and len({mall["color"] for mall in malls}) == 7
+    assert all(contrast_ratio(mall["color"], "#FFFFFF") >= 4.5 for mall in malls)
+
+
 def test_malls_can_be_added_named_and_removed(db):
-    assert [mall["key"] for mall in list_malls(db)] == ["shopify"]
-    assert add_mall("coupang", db=db)["ready"] is False
-    assert "coupang" not in addable_malls(db)
-    assert add_mall(name=" 새로운   강의몰 ", db=db)["label"] == "새로운 강의몰"
-    assert add_mall(name="스마트스토어", db=db)["key"] == "smartstore"  # a typed name finds the planned mall
-    for bad in ({"key": "coupang"}, {"key": "shopify"}, {"key": "nope"}, {"name": "새로운 강의몰"}, {"name": "쇼피파이"}, {"name": " "}):
+    assert set(addable_malls(db)) == {"danggeun"}
+    assert add_mall("danggeun", db=db)["ready"] is False
+    mine = add_mall(name=" 새로운   강의몰/1 ", db=db)
+    assert mine["label"] == "새로운 강의몰/1" and mine["key"].replace("_", "").isalnum()
+    for bad in ({"key": "coupang"}, {"key": "nope"}, {"name": "새로운 강의몰/1"}, {"name": "쇼피파이"}, {"name": " "}):
         with pytest.raises(ValueError):
             add_mall(**bad, db=db)
-    remove_mall("coupang", db=db)
-    assert [mall["label"] for mall in list_malls(db)] == ["쇼피파이", "새로운 강의몰", "스마트스토어"]
+    remove_mall("danggeun", db=db)
+    assert [mall["label"] for mall in list_malls(db)] == STREET + ["새로운 강의몰/1"]
     with pytest.raises(ValueError):
-        remove_mall("shopify", db=db)
+        remove_mall("coupang", db=db)
+
+
+def test_one_mall_can_have_its_own_price_rule(db):
+    save_policy({"currency": "KRW"}, db=db)
+    save_policy({"currency": "KRW", "platform_fee_percent": 12}, store_id=channel_scope("coupang"), db=db)
+    fee = lambda channel: get_policy("s", currency="KRW", channel=channel, db=db)["platform_fee_percent"]
+    assert fee("coupang") == 12 and fee("smartstore") == 8
+
+
+def test_money_parts_add_up_to_the_price():
+    policy = validate_policy({"currency": "KRW", "extra_cost": 2500})
+    price = compute_price(10000, policy, "KRW")
+    parts = cost_breakdown(10000, price, policy)
+    assert sum(parts.values()) == pytest.approx(price) and parts["profit"] == pytest.approx(estimate_profit(10000, price, policy))
+
+
+def test_the_banner_shows_the_most_urgent_thing():
+    ready = {"price": True, "chrome": True}
+    run = lambda status="RUNNING", **counts: {"status": status, "counts": counts, "total": 3, "remaining": 2,
+                                             "extension_needed": False, "estimated_minutes": 90}
+    path = lambda *args: next_step(*args).path
+    assert path(None, {"price": False, "chrome": False}, 0) == "/setup"
+    assert path(None, ready, 0) == "/shops"
+    assert path(None, ready, 3) == "/mall/shopify"
+    assert "크롬" in next_step(None, {"price": True, "chrome": False}, 3).title
+    assert "사람인지" in next_step(run(NEEDS_USER=1, UPLOAD_NEEDED=1), ready, 3).title
+    assert path(run("FINISHED", UPLOAD_NEEDED=2), ready, 3) == "/spark"
+    assert "1개를 끝냈습니다" in next_step(run(COLLECTING=1), ready, 3).title
 
 
 def test_a_new_mall_plugs_in_without_touching_the_engine(db, monkeypatch):
@@ -57,7 +96,7 @@ def test_a_new_mall_plugs_in_without_touching_the_engine(db, monkeypatch):
         sent.extend(products)
         return Delivery(products, "NEW_1", "보냈습니다.")
 
-    monkeypatch.setitem(channels.CHANNELS, "newmall", Channel("newmall", "새 몰", "KRW", "", (Route("NEW", "새 몰", deliver),)))
+    monkeypatch.setitem(channels.CHANNELS, "newmall", Channel("newmall", "새 몰", "KRW", "", routes=(Route("NEW", "새 몰", deliver),)))
     upsert_store({**build_profile("car", 0, "201"), "sales_channel": "newmall",
                   "price_bands": [{"name": "won", "min": 0, "max": None, "status": "PRIMARY"}]}, db)
     upsert_store(build_profile("car", 1, "202"), db)
@@ -77,7 +116,7 @@ def test_a_new_mall_plugs_in_without_touching_the_engine(db, monkeypatch):
     assert (shop["status"], shop["message"]) == (DONE, "보냈습니다.") and shop["status"] != UPLOAD_NEEDED
     assert [item["asin"] for item in sent] == ["B000000001"]  # dollars are never mixed in
     assert sent[0]["selling_price"] == compute_price(10000, get_policy(currency="KRW", db=db), "KRW")
-    assert list_malls(db)[-1]["products"] == 1
+    assert next(mall for mall in list_malls(db) if mall["key"] == "newmall")["products"] == 1
 
 
 @pytest.mark.parametrize("cost", [990, 10000, 29900, 1_250_000])
