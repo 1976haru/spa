@@ -81,6 +81,8 @@ NAV_ITEMS = [
     ("/shops", "storefront", "내 샵"),
     ("/spark", "outbox", "스파크센터"),
     ("/setup", "settings", "처음 설정"),
+    ("/goods", "sell", "내 상품"),
+    ("/orders", "local_shipping", "주문함"),
     ("/theme-operations", "hub", "여러 스토어 테마 관리"),
     ("/production", "rocket_launch", "실전 스토어 완성"),
     ("/completion", "fact_check", "스토어 완성"),
@@ -299,7 +301,7 @@ class OperatorUI:
         ui.colors(primary="#2563eb", secondary="#475569", accent="#14b8a6",
                   positive="#16a34a", negative="#dc2626", warning="#d97706")
         ui.query("body").classes("hub-page ss-comfortable")
-        simple = path in {"/", "/mall/{key}", "/shops", "/spark", "/setup"}  # these screens cover every shop at once
+        simple = path in {"/", "/mall/{key}", "/shops", "/spark", "/setup", "/goods", "/orders"}  # these screens cover every shop at once
         drawer = ui.left_drawer(value=None).classes("bg-white gap-1 p-4").props("width=264 breakpoint=900 bordered")
         with drawer:
             hub.menu(path, mall_key)
@@ -329,6 +331,8 @@ class OperatorUI:
                 hub.mall_header(next(mall for mall in list_malls() if mall["key"] == DEFAULT_CHANNEL), path)
                 hub.shops() if path == "/shops" else hub.spark()
             elif path == "/setup": hub.setup()
+            elif path == "/goods": hub.goods()
+            elif path == "/orders": hub.orders()
             elif path == "/dashboard": self._dashboard()
             elif path == "/build": self._store_build()
             elif path == "/pilot": self._shopify_pilot()
@@ -5445,11 +5449,12 @@ def main():
                        allow_methods=["GET", "POST", "OPTIONS"],
                        allow_headers=["Content-Type", "X-ShopSource-Pairing"])
     from ..autopilot import AutopilotLoop
+    from ..trade.service import TradeLoop
     install_capture_routes(app)
     OperatorUI(ui)
-    loop = AutopilotLoop()
-    app.on_startup(loop.start)
-    app.on_shutdown(loop.stop)
+    for loop in (AutopilotLoop(), TradeLoop()):
+        app.on_startup(loop.start)
+        app.on_shutdown(loop.stop)
     ui.run(title="통합쇼핑몰", host=args.host, port=args.port, reload=False, show=not args.no_browser)
 
 

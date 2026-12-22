@@ -48,12 +48,16 @@ class Channel:
     stages: tuple[str, str, str, str] = ("상품 모으기", "가격 정하기", "올리기", "주문 처리")
     routes: tuple[Route, ...] = field(default=())
     on_street: bool = True                  # False: offered under "새 쇼핑몰 들이기" only
+    desk: str = ""                          # how Korean goods are sold here: see DESKS
 
     @property
     def ready(self) -> bool:
-        return bool(self.routes)
+        return bool(self.routes or self.desk)
 
 
+# API: official connection.  SHEET: Excel in and out.  GROUP: group purchases.
+# CONSIGN: a kind of goods with its own rules, sold through the other malls.
+API, SHEET, GROUP, CONSIGN = "API", "SHEET", "GROUP", "CONSIGN"
 _CONSIGNMENT = ("공급처 상품 고르기", "가격 정하기", "올리기", "공급처에 주문 넘기기")
 _GROUP_BUY = ("상품 고르기", "가격 정하기", "사람 모으기", "마감하고 정산하기")
 CHANNELS: dict[str, Channel] = {channel.key: channel for channel in (
@@ -61,14 +65,13 @@ CHANNELS: dict[str, Channel] = {channel.key: channel for channel in (
         Route("SPARK", "스파크센터", shopify.deliver_spark),
         Route("SHOPIFY_DRAFT", "쇼피파이 (비공개 초안)", shopify.deliver_draft, live=True, connected=shopify.is_connected),
     )),
-    # A mall without routes has its place on the street, but nothing can be sent to it.
-    Channel("shopee", "쇼피", "KRW", "해외 손님에게 파는 역직구", "#c2410c"),
-    Channel("coupang", "쿠팡", "KRW", "쿠팡에서 한국 손님에게", "#b4134f"),
-    Channel("smartstore", "스마트스토어", "KRW", "네이버에서 한국 손님에게", "#15803d"),
-    Channel("ai_group", "AI 공동구매", "KRW", "사람을 모아 함께 싸게", "#6d4ad6", _GROUP_BUY),
-    Channel("health", "건강식품", "KRW", "공급처가 대신 보내는 위탁", "#1d5fbf", _CONSIGNMENT),
-    Channel("farm", "농수산물", "KRW", "산지에서 바로 보내는 위탁", "#8a5a0a", _CONSIGNMENT),
-    Channel("danggeun", "당근 공동구매", "KRW", "동네 손님을 모아 함께", "#a8420f", _GROUP_BUY, on_street=False),
+    Channel("shopee", "쇼피", "KRW", "해외 손님에게 파는 역직구", "#c2410c", desk=SHEET),
+    Channel("coupang", "쿠팡", "KRW", "쿠팡에서 한국 손님에게", "#b4134f", desk=API),
+    Channel("smartstore", "스마트스토어", "KRW", "네이버에서 한국 손님에게", "#15803d", desk=API),
+    Channel("ai_group", "AI 공동구매", "KRW", "사람을 모아 함께 싸게", "#6d4ad6", _GROUP_BUY, desk=GROUP),
+    Channel("health", "건강식품", "KRW", "공급처가 대신 보내는 위탁", "#1d5fbf", _CONSIGNMENT, desk=CONSIGN),
+    Channel("farm", "농수산물", "KRW", "산지에서 바로 보내는 위탁", "#8a5a0a", _CONSIGNMENT, desk=CONSIGN),
+    Channel("danggeun", "당근 공동구매", "KRW", "동네 손님을 모아 함께", "#a8420f", _GROUP_BUY, on_street=False, desk=GROUP),
 )}
 
 
@@ -108,10 +111,10 @@ def list_malls(db=None) -> list[dict]:
         total[1] += sent.get(shop["store_id"], 0)
     street = [channel for channel in CHANNELS.values() if channel.on_street]
     fixed = {channel.key for channel in street}
-    street += [CHANNELS.get(key) or Channel(key, label, "KRW", "직접 들인 쇼핑몰")
+    street += [CHANNELS.get(key) or Channel(key, label, "KRW", "직접 들인 쇼핑몰", desk=SHEET)
                for key, label in added.items() if key not in fixed]
     return [{"key": channel.key, "label": channel.label, "note": channel.note, "color": channel.color,
-             "currency": channel.currency, "stages": list(channel.stages), "ready": channel.ready,
+             "currency": channel.currency, "stages": list(channel.stages), "ready": channel.ready, "desk": channel.desk,
              "removable": channel.key not in fixed, "shops": counts.get(channel.key, [0, 0])[0],
              "products": counts.get(channel.key, [0, 0])[1]} for channel in street]
 

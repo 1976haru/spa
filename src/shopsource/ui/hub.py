@@ -11,10 +11,12 @@ from urllib.parse import quote
 from dataclasses import dataclass
 
 from ..autopilot import COLLECTING, NEEDS_USER, UPLOAD_NEEDED
-from ..channels import DEFAULT_CHANNEL, add_mall, addable_malls, list_malls, remove_mall
+from ..channels import API, CONSIGN, DEFAULT_CHANNEL, GROUP, add_mall, addable_malls, list_malls, remove_mall
 from ..db import connect
-from ..pricing import channel_scope, get_policy
+from ..pricing import get_policy
+from ..trade import store as trade_store
 from .easy import EasyScreens, duration_text, is_reference
+from .trade import KIND_OF, TradeScreens
 from .v2_service import list_stores
 
 HUB_CSS = """
@@ -82,12 +84,17 @@ class NextStep:
     path: str
 
 
-def next_step(run: dict | None, setup: dict, shops: int) -> NextStep:
+def next_step(run: dict | None, setup: dict, shops: int, trade: dict | None = None) -> NextStep:
     """The single most useful thing to do now.  Blocked work comes before new work."""
     counts = run["counts"] if run else {}
     active = bool(run) and run["status"] in {"RUNNING", "PAUSED"}
     if active and counts.get(NEEDS_USER):
         return NextStep("아마존에서 사람인지 확인해 주세요", "크롬의 아마존 탭에서 확인하면 이어서 모읍니다.", "확인하러 가기", "/mall/shopify")
+    if trade and trade["alerts"]:
+        return NextStep(f"확인할 주문이 {trade['alerts']}건 있습니다", "취소나 주소 변경이 들어왔습니다. 보내기 전에 먼저 보세요.", "주문 확인하기", "/orders")
+    fresh = sum(counts.get(trade_store.NEW, 0) for counts in trade["orders"].values()) if trade else 0
+    if fresh:
+        return NextStep(f"새 주문이 {fresh}건 들어왔습니다", "버튼 한 번으로 확인하고 공급처 주문서까지 만듭니다.", "주문함 열기", "/orders")
     if not setup["price"]:
         return NextStep("얼마를 남길지 정해 주세요", "한 번만 정하면 모든 상품 가격이 자동으로 계산됩니다.", "이익 정하기", "/setup")
     if not shops:
@@ -114,7 +121,7 @@ def own_shops() -> int:
     return sum(1 for store in list_stores() if not is_reference(store))
 
 
-class HubScreens(EasyScreens):
+class HubScreens(TradeScreens, EasyScreens):
     # ---- menu ---------------------------------------------------------------------------------
 
     def menu(self, path: str, mall_key: str = "") -> None:
@@ -125,7 +132,9 @@ class HubScreens(EasyScreens):
         for mall in list_malls():
             self._menu_link(mall_path(mall["key"]), mall["label"], mall["key"] == current, color=mall["color"])
         ui.label("함께 쓰는 도구").classes("ss-help px-3 pt-4 pb-1")
-        self._menu_link("/products", "모은 상품", path == "/products", icon="inventory_2")
+        self._menu_link("/orders", "주문함", path == "/orders", icon="local_shipping")
+        self._menu_link("/goods", "내 상품", path == "/goods", icon="sell")
+        self._menu_link("/products", "모은 상품 (아마존)", path == "/products", icon="inventory_2")
         self._menu_link("/setup", "처음 설정", path == "/setup", icon="settings")
 
     def _menu_link(self, target: str, label: str, on: bool, *, icon: str = "", color: str = "") -> None:
@@ -141,14 +150,14 @@ class HubScreens(EasyScreens):
 
     def home(self) -> None:
         def snapshot():
-            return self.autopilot.latest(), self._setup_state(), list_malls(), own_shops()
+            return self.autopilot.latest(), self._setup_state(), list_malls(), own_shops(), trade_store.summary()
 
         def draw(state, refresh):
-            run, setup, malls, shops = state
-            self._next_banner(next_step(run, setup, shops))
+            run, setup, malls, shops, trade = state
+            self._next_banner(next_step(run, setup, shops, trade))
             with self.ui.element("div").classes("hub-street"):
                 for mall in malls:
-                    self._storefront(mall, run)
+                    self._storefront(mall, run, trade)
                 with self.ui.element("button").classes("hub-lot").props("type=button").on(
                         "click", lambda: self._add_mall_dialog(refresh)):
                     self.ui.icon("add").classes("text-4xl")
@@ -184,7 +193,7 @@ class HubScreens(EasyScreens):
                 ui.label(step.help).classes("hub-next-help")
             ui.button(step.button, color=None, on_click=lambda: ui.navigate.to(step.path)).props("unelevated no-caps")
 
-    def _storefront(self, mall: dict, run: dict | None) -> None:
+    def _storefront(self, mall: dict, run: dict | None, trade: dict) -> None:
         ui = self.ui
         with ui.link(target=mall_path(mall["key"])).classes("hub-shop").style(f"--mall:{mall['color']}"):
             ui.element("div").classes("hub-awning")
@@ -192,17 +201,28 @@ class HubScreens(EasyScreens):
                 with ui.column().classes("gap-0"):
                     ui.label(mall["label"]).classes("hub-shop-name")
                     ui.label(mall["note"]).classes("ss-help")
-                if mall["ready"]:
+                if mall["desk"]:
+                    with ui.element("div").classes("hub-window"):
+                        for index, line in enumerate(self._window(mall, trade)):
+                            ui.label(line).classes("hub-figure" if index == 0 else "")
+                    ui.label("들어가기").classes("hub-door")
+                elif mall["ready"]:
                     with ui.element("div").classes("hub-window"):
                         ui.label(f"샵 {mall['shops']}개").classes("hub-figure")
                         ui.label(f"준비한 상품 {mall['products']}개")
                         if run and run["status"] == "RUNNING":
                             ui.linear_progress(value=run["progress"], show_value=False, color=mall["color"]).props("rounded size=8px")
                     ui.label("들어가기").classes("hub-door")
-                else:
-                    with ui.element("div").classes("hub-window shut"):
-                        ui.label("개점 준비 중").classes("hub-sign")
-                    ui.label("가격 계산 해 보기" if mall["currency"] == "KRW" else "둘러보기").classes("hub-door")
+
+    @staticmethod
+    def _window(mall: dict, trade: dict) -> tuple[str, str]:
+        """The two facts worth seeing from the street."""
+        key, fresh = mall["key"], trade["orders"].get(mall["key"], {}).get(trade_store.NEW, 0)
+        if mall["desk"] == CONSIGN:
+            return f"상품 {trade['kinds'].get(KIND_OF[key], 0)}개", "공급처가 보내 줍니다"
+        if mall["desk"] == GROUP:
+            return f"모집 {trade['groups'].get(key, 0)}개", f"보낼 주문 {fresh}건"
+        return f"주문 {fresh}건", f"올린 상품 {trade['listed'].get(key, 0)}개" if mall["desk"] == API else "엑셀로 올립니다"
 
     def _add_mall_dialog(self, refresh) -> None:
         ui, known = self.ui, addable_malls()
@@ -211,7 +231,7 @@ class HubScreens(EasyScreens):
             choice = ui.select({**known, "": "직접 이름 쓰기"}, label="어디에서 파나요?", value="").classes("w-full")
             name = ui.input("쇼핑몰 이름", placeholder="새로 배운 쇼핑몰 이름").classes("w-full")
             name.bind_visibility_from(choice, "value", backward=lambda value: not value)
-            ui.label("상점가에 자리가 생기고 가격 계산을 바로 쓸 수 있습니다. 상품 올리기는 그 쇼핑몰에 맞게 기능을 붙여야 됩니다.").classes("ss-help")
+            ui.label("상점가에 자리가 생깁니다. 가격 계산, 상품표 엑셀, 주문 파일 넣기를 바로 쓸 수 있습니다. 자동 연결은 그 쇼핑몰에 맞게 따로 만들어야 합니다.").classes("ss-help")
 
             async def add():
                 if await self._call(add_mall, choice.value or "", name=name.value or ""):
@@ -246,14 +266,11 @@ class HubScreens(EasyScreens):
             ui.link("상점가로 가기", "/")
             return
         self.mall_header(mall, f"/mall/{key}")
-        if mall["ready"]:
+        if mall["desk"]:
+            self.desk(mall)
+        else:
             self._live(lambda: (self.autopilot.latest(), self._setup_state(), self._collected()),
                        lambda state, refresh: self._working_mall(mall, state, refresh))
-            return
-        self._stage_cards(mall, [(stage, "바로 쓸 수 있습니다" if index == 1 else "기능을 만들어야 합니다", index == 1, "")
-                                 for index, stage in enumerate(mall["stages"])])
-        self._price_card("KRW", f"{mall['label']} 가격 계산", "공급가를 넣어 보고 얼마가 남는지 확인하세요. 수수료는 임시값이니 "
-                         "실제 수수료를 알면 고쳐서 저장하세요.", scope=channel_scope(key))
         if mall["removable"]:
             async def drop():
                 await self._call(remove_mall, key)

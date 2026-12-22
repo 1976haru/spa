@@ -95,7 +95,7 @@ def test_source_summary_cards():
 def test_result_table_paginated(): assert paginate_rows(list(range(120)),1,50)["rows"]==list(range(50,100))
 def test_ui_row_limit(): assert paginate_rows(list(range(100)),0,100)["page_size"]==MAX_UI_ROWS==50
 def test_dashboard_next_action(): assert "오늘 할 일" in Path("src/shopsource/ui/v2.py").read_text(encoding="utf-8")
-def test_sidebar_beginner_groups(): assert [x[0] for x in BEGINNER_NAV_GROUPS]==["상점가","쇼피파이","모은 상품","처음 설정"]
+def test_sidebar_beginner_groups(): assert [x[0] for x in BEGINNER_NAV_GROUPS]==["상점가","쇼피파이","한국 판매","모은 상품","처음 설정"]
 
 
 def test_advanced_menu_preserves_existing_routes():

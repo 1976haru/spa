@@ -28,9 +28,11 @@ def db(monkeypatch):
     return path
 
 
-def test_only_shopify_can_be_sent_to_today():
+def test_amazon_goods_only_go_to_shopify_while_every_mall_has_a_desk():
     assert set(ROUTES) == {"SPARK", "SHOPIFY_DRAFT"}
-    assert [key for key, channel in CHANNELS.items() if channel.ready] == ["shopify"]
+    assert all(channel.ready for channel in CHANNELS.values())
+    assert {key: channel.desk for key, channel in CHANNELS.items() if channel.desk} == {
+        "shopee": "SHEET", "coupang": "API", "smartstore": "API", "ai_group": "GROUP", "health": "CONSIGN", "farm": "CONSIGN", "danggeun": "GROUP"}
     assert find_route("SPARK")[1].live is False and find_route("SHOPIFY_DRAFT")[1].live is True
     with pytest.raises(ValueError):
         find_route("smartstore")
@@ -48,7 +50,7 @@ def test_every_mall_stands_on_the_street_from_the_start(db):
 
 def test_malls_can_be_added_named_and_removed(db):
     assert set(addable_malls(db)) == {"danggeun"}
-    assert add_mall("danggeun", db=db)["ready"] is False
+    assert add_mall("danggeun", db=db)["desk"] == "GROUP"
     mine = add_mall(name=" 새로운   강의몰/1 ", db=db)
     assert mine["label"] == "새로운 강의몰/1" and mine["key"].replace("_", "").isalnum()
     for bad in ({"key": "coupang"}, {"key": "nope"}, {"name": "새로운 강의몰/1"}, {"name": "쇼피파이"}, {"name": " "}):
@@ -85,6 +87,8 @@ def test_the_banner_shows_the_most_urgent_thing():
     assert "크롬" in next_step(None, {"price": True, "chrome": False}, 3).title
     assert "사람인지" in next_step(run(NEEDS_USER=1, UPLOAD_NEEDED=1), ready, 3).title
     assert path(run("FINISHED", UPLOAD_NEEDED=2), ready, 3) == "/spark"
+    assert path(None, ready, 3, {"alerts": 1, "orders": {}}) == "/orders"
+    assert "2건" in next_step(None, ready, 3, {"alerts": 0, "orders": {"coupang": {"NEW": 2}}}).title
     assert "1개를 끝냈습니다" in next_step(run(COLLECTING=1), ready, 3).title
 
 

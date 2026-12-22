@@ -17,6 +17,7 @@ ui = ["nicegui>=2.19,<4"]
 similarity = ["rapidfuzz>=3.9"]
 nlp = ["keybert>=0.9", "sentence-transformers>=3.0"]
 credentials = ["keyring>=25"]
+malls = ["bcrypt>=4", "openpyxl>=3.1"]
 
 [project.scripts]
 shopsource = "shopsource.cli:main"
