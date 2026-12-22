@@ -271,7 +271,7 @@ def mark_package(package_id: str, status: str, note: str = "", db=None) -> dict:
     }
 
 
-def stage_package_for_spark_desktop(package_id: str, db=None) -> dict:
+def stage_package_for_spark_desktop(package_id: str, db=None, *, datasets_root=None) -> dict:
     """Stage a passing package as a new Spark Desktop dataset; never overwrite."""
     validate_output_id(package_id, "package_id")
     init_db(db)
@@ -285,7 +285,7 @@ def stage_package_for_spark_desktop(package_id: str, db=None) -> dict:
         raise KeyError(f"Spark package not found: {package_id}")
     if row["validation_status"] != "PASS" or row["package_status"] != "CREATED":
         raise ValueError("Only CREATED packages with PASS validation can be staged")
-    result = stage_dataset(row["output_path"], package_id)
+    result = stage_dataset(row["output_path"], package_id, datasets_root=datasets_root)
     if result.product_count != int(row["product_count"]):
         raise RuntimeError("Staged product count does not match package history")
     with connect(db) as con:

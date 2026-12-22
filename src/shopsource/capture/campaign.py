@@ -220,7 +220,9 @@ class CampaignService:
                 con.execute("""INSERT INTO sourcing_campaign_occurrences
                     (campaign_id,asin,keyword,search_url,page_number,captured_at) VALUES(?,?,?,?,?,?)""",
                     (campaign_id, asin, capture["keyword"], capture["search_url"], keyword_row["current_page"] + 1, now))
-                exists = con.execute("SELECT 1 FROM sourcing_campaign_candidates WHERE campaign_id=? AND asin=?", (campaign_id, asin)).fetchone()
+                exists = con.execute("""SELECT 1 FROM sourcing_campaign_candidates WHERE campaign_id=? AND asin=?
+                    UNION ALL SELECT 1 FROM autopilot_shipments WHERE store_id=? AND asin=?""",
+                    (campaign_id, asin, campaign["store_id"], asin)).fetchone()
                 if exists:
                     duplicates += 1
                 else:
@@ -232,7 +234,7 @@ class CampaignService:
                             JOIN sourcing_campaign_keywords k ON k.campaign_id=c.campaign_id AND k.keyword=c.first_keyword COLLATE NOCASE
                             WHERE c.campaign_id=? AND k.category_id=?""",
                             (campaign_id, keyword_row["category_id"])).fetchone()[0])
-                        under_category_quota = category_count + added < int(keyword_row["category_quota"])
+                        under_category_quota = category_count < int(keyword_row["category_quota"])
                     if under_target and under_keyword_cap and under_category_quota:
                         con.execute("""INSERT INTO sourcing_campaign_candidates
                             (campaign_id,asin,capture_run_id,first_keyword,state,created_at,updated_at)

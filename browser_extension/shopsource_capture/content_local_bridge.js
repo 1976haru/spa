@@ -11,6 +11,13 @@
       });
       return;
     }
+    if (message.type === 'pair' && /^[A-Za-z0-9_-]{20,64}$/.test(message.code || '')) {
+      chrome.runtime.sendMessage({type:'shopsource-pair',code:message.code}, response => {
+        const error = chrome.runtime.lastError;
+        window.postMessage({source:'shopsource-capture-extension',type:'pair-result',ok:!error && response?.ok === true,error:error?.message || response?.error || ''},trustedOrigin);
+      });
+      return;
+    }
     if (typeof message.runId !== 'string' || !/^BB_[a-f0-9]{20}$/i.test(message.runId)) return;
     const workerActions = {'worker-show':'show','worker-close':'close','worker-status':'status'};
     const isBatchNext = message.type === 'batch-open-next';

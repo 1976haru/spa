@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 from fastapi import Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 from .service import CaptureService
 from .batch import BatchSourcingService
 from .campaign import CampaignService
+from ..autopilot import Autopilot
+from ..db import connect
 
 
 def install_capture_routes(app, service: CaptureService | None = None) -> None:
@@ -13,6 +16,17 @@ def install_capture_routes(app, service: CaptureService | None = None) -> None:
     capture = service or CaptureService()
     batches = BatchSourcingService(capture.db)
     campaigns = CampaignService(capture.db)
+
+    autopilot = Autopilot(capture.db)
+
+    def owning_store(body: dict, table: str, key: str, value: str) -> dict:
+        # Queued work belongs to the shop that queued it, whatever shop the extension options name.
+        if value:
+            with connect(capture.db) as con:
+                row = con.execute(f"SELECT store_id FROM {table} WHERE {key}=?", (value,)).fetchone()
+            if row:
+                return {**body, "store_id": row["store_id"]}
+        return body
 
     async def authorized(request: Request):
         token = request.headers.get("x-shopsource-pairing", "")
@@ -32,6 +46,7 @@ def install_capture_routes(app, service: CaptureService | None = None) -> None:
             return denied
         try:
             body = await request.json()
+            body = owning_store(body, "sourcing_campaigns", "campaign_id", str(body.get("campaign_id") or ""))
             result = capture.capture_search(body)
             result["batch"] = batches.attach_latest(body.get("store_id"), body.get("keyword", ""), result["run_id"])
             campaign_id = str(body.get("campaign_id") or "")
@@ -49,6 +64,7 @@ def install_capture_routes(app, service: CaptureService | None = None) -> None:
             return denied
         try:
             body = await request.json()
+            body = owning_store(body, "browser_batch_runs", "run_id", str(body.get("batch_run_id") or ""))
             result = capture.capture_detail(body)
             return result
         except Exception as exc:
@@ -107,6 +123,11 @@ def install_capture_routes(app, service: CaptureService | None = None) -> None:
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, status_code=422)
 
+    async def autopilot_next(request: Request):
+        denied = await authorized(request)
+        if denied: return denied
+        return await run_in_threadpool(autopilot.next_dispatch)
+
     async def campaign_create(request: Request):
         denied = await authorized(request)
         if denied: return denied
@@ -151,6 +172,7 @@ def install_capture_routes(app, service: CaptureService | None = None) -> None:
         ("/api/capture/batches", batch_create, ["POST"]),
         ("/api/capture/batches/{run_id}", batch_status, ["GET"]),
         ("/api/capture/batches/{run_id}/action", batch_action, ["POST"]),
+        ("/api/capture/autopilot/next", autopilot_next, ["GET"]),
         ("/api/capture/campaigns", campaign_create, ["POST"]),
         ("/api/capture/campaigns/{campaign_id}", campaign_status, ["GET"]),
         ("/api/capture/campaigns/{campaign_id}/action", campaign_action, ["POST"]),

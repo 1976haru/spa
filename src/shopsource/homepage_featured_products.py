@@ -11,6 +11,7 @@ from copy import deepcopy
 
 from .db import connect, init_db
 from .paths import EXPORT_DIR
+from .pricing import get_policy, resolve_price
 from .shopify_products import _install_schema as install_product_schema
 from .shopify_collections import ShopifyGraphQLClient, get_connection, get_shopify_token
 from .shopify_theme_json import ShopifyJsonDocumentError, parse_shopify_json_document, render_shopify_json_document
@@ -429,9 +430,10 @@ class FeaturedProductAssignmentService:
         _install(db)
 
     def eligible_products(self, store_id: str) -> list[dict]:
+        policy = get_policy(store_id, db=self.db)
         with connect(self.db) as con:
             rows = con.execute("""SELECT p.id master_product_id,p.title,p.category,p.tags_json,p.raw_json,p.images_json,
-                d.final_status,m.shopify_product_id,m.shopify_handle,m.sync_status,m.synced_at,m.last_remote_hash
+                p.price source_price,p.currency source_currency,d.final_status,m.shopify_product_id,m.shopify_handle,m.sync_status,m.synced_at,m.last_remote_hash
                 FROM products p JOIN store_product_decisions d ON d.product_id=p.id AND d.store_id=?
                 JOIN shopify_product_mappings m ON m.master_product_id=p.id AND m.store_id=?
                 WHERE p.archived=0 ORDER BY m.synced_at DESC,p.id""", (store_id, store_id)).fetchall()
@@ -444,7 +446,7 @@ class FeaturedProductAssignmentService:
             except json.JSONDecodeError: images = []
             try: tags = json.loads(row.pop("tags_json") or "[]")
             except json.JSONDecodeError: tags = []
-            price = raw.get("shopify_selling_price", raw.get("store_selling_price"))
+            price = resolve_price(raw, row.pop("source_price"), policy, row.pop("source_currency"))
             image = next((x.get("url") if isinstance(x, dict) else x for x in images if x), None)
             if row["final_status"] not in ELIGIBLE_DECISIONS: reasons.append("STORE_DECISION_NOT_ELIGIBLE")
             if not row.get("shopify_product_id"): reasons.append("MISSING_SHOPIFY_PRODUCT_ID")

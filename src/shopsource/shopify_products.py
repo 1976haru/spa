@@ -17,6 +17,7 @@ from typing import Any, Callable, Iterable
 
 from .db import connect, init_db
 from .shopify_collections import SHOPIFY_API_VERSION, ShopifyGraphQLClient, get_connection, get_shopify_token
+from .pricing import get_policy, resolve_price
 from .security import redact_text
 
 ELIGIBLE_STATUSES = {"PRIMARY", "RESERVE_A", "RESERVE_B", "RESERVE_C", "LOW_RESERVE", "HIGH_RESERVE", "REVIEW"}
@@ -234,9 +235,10 @@ class DirectShopifyProductPublisher(ProductPublisher):
                              "managed_tags": managed_tags})
 
     def _catalog_rows(self, store_id, *, db=None):
+        policy = get_policy(store_id, db=db if db is not None else self.db)
         with connect(db if db is not None else self.db) as con:
             cursor = con.execute("""SELECT p.id AS master_product_id,p.asin,p.source,p.source_kind,p.title,p.brand,
-                p.category,p.price AS source_price,p.archived,d.final_status,p.raw_json,p.images_json
+                p.category,p.price AS source_price,p.currency AS source_currency,p.archived,d.final_status,p.raw_json,p.images_json
                 FROM products p LEFT JOIN store_product_decisions d ON d.product_id=p.id AND d.store_id=?
                 ORDER BY p.id""", (store_id,))
             while True:
@@ -248,8 +250,9 @@ class DirectShopifyProductPublisher(ProductPublisher):
                     except (json.JSONDecodeError, TypeError): row["images"] = []
                     try: raw = json.loads(row.pop("raw_json") or "{}")
                     except (json.JSONDecodeError, TypeError): raw = {}
-                    # An explicit Shopify/store retail price only; source acquisition price is never re-used.
-                    row["selling_price"] = raw.get("shopify_selling_price", raw.get("store_selling_price"))
+                    # An explicit retail price, else the operator-confirmed pricing policy.
+                    # The source acquisition price itself is never used as a selling price.
+                    row["selling_price"] = resolve_price(raw, row["source_price"], policy, row["source_currency"])
                     variants = raw.get("variants") or raw.get("product_variants") or []
                     row["source_variant_count"] = len(variants) if isinstance(variants, list) else 0
                     row["selling_currency"] = raw.get("shopify_currency", "USD")
@@ -645,10 +648,16 @@ class SparkFallbackPublisher(ProductPublisher):
     provider_name = "SPARK_FALLBACK"
 
     def preview(self, store_id, *, db=None, statuses=None, limit=100):
-        from .connectors.spark_center_package import SparkCenterPackageService
-        allowed = statuses or sorted(ELIGIBLE_STATUSES)
+        allowed = sorted({str(value).upper() for value in (statuses or ELIGIBLE_STATUSES)} & ELIGIBLE_STATUSES)
+        marks = ",".join("?" for _ in allowed)
+        with connect(db) as con:
+            counts = {row["final_status"]: row["n"] for row in con.execute(
+                f"""SELECT d.final_status,COUNT(*) n FROM store_product_decisions d JOIN products p ON p.id=d.product_id
+                WHERE d.store_id=? AND p.archived=0 AND d.final_status IN ({marks}) GROUP BY d.final_status""",
+                (store_id, *allowed))}
+        available = sum(counts.values())
         return {"provider": self.provider_name, "store_id": store_id, "status": "MANUAL_ACTION_REQUIRED",
-                "package_preview": SparkCenterPackageService().preview(store_id=store_id, statuses=allowed, limit=limit, db=db),
+                "package_preview": {"counts": counts, "available": available, "product_count": min(available, int(limit))},
                 "manual_gate": "Spark Desktop staging and user-confirmed Shopify upload are required; no GUI automation."}
 
     def sync(self, *args, **kwargs): raise RuntimeError("Spark fallback has a required manual upload gate")

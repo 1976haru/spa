@@ -35,11 +35,10 @@ body, .q-field, .q-table { font-size:var(--ss-body) !important; line-height:1.55
 """
 BEGINNER_NAV_GROUPS = (
     ("홈", (("/","home","홈"),)),
-    ("자동 구축", (("/build","auto_awesome","자동 구축"),)),
-    ("상품·소싱", (("/source-safety","health_and_safety","소스 안전"),("/products","inventory_2","상품"),("/collections","collections_bookmark","컬렉션"))),
-    ("스토어 디자인", (("/brand","palette","브랜드"),("/navigation","account_tree","메뉴"),("/homepage","web","홈페이지"))),
-    ("스토어 완성", (("/production","rocket_launch","실전 스토어 완성"),("/completion","fact_check","완성도 검사"),("/pilot","science","실전 파일럿"))),
-    ("기록", (("/history","history","기록"),)),
+    ("내 샵", (("/shops","storefront","내 샵"),)),
+    ("스파크센터", (("/spark","outbox","스파크센터"),)),
+    ("모은 상품", (("/products","inventory_2","모은 상품"),)),
+    ("처음 설정", (("/setup","settings","처음 설정"),)),
 )
 
 def paginate_rows(rows,page=0,page_size=50):

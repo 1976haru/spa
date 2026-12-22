@@ -49,7 +49,8 @@ class CategoryPlanner:
         init_db(db)
 
     def create_plan(self, store_id: str, total_candidate_target: int, *, mode="balanced",
-                    detail_ratio: float = 1.0, advanced: dict | None = None) -> dict:
+                    detail_ratio: float = 1.0, advanced: dict | None = None,
+                    own_keywords_only: bool = False) -> dict:
         target = int(total_candidate_target)
         if not 1 <= target <= 50000:
             raise ValueError("Target must be between 1 and 50,000.")
@@ -71,7 +72,7 @@ class CategoryPlanner:
             if not limits[0] <= settings[name] <= limits[1]:
                 raise ValueError(f"{name} must be between {limits[0]} and {limits[1]}.")
         profile = get_store(store_id, self.db)
-        categories = self._categories(profile, store_id)
+        categories = self._categories(profile, store_id, own_keywords_only=own_keywords_only)
         if target < len(categories):
             categories = categories[:target]
         self._allocate_quotas(categories, target)
@@ -103,7 +104,7 @@ class CategoryPlanner:
                          keyword["last_run_at"], now, now))
         return self.get_plan(plan_id)
 
-    def _categories(self, profile: dict, store_id: str) -> list[dict]:
+    def _categories(self, profile: dict, store_id: str, *, own_keywords_only: bool = False) -> list[dict]:
         configured = profile.get("sourcing_categories") or (profile.get("sourcing") or {}).get("categories")
         groups = []
         if configured:
@@ -130,12 +131,13 @@ class CategoryPlanner:
         if not unique:
             unique = [{"name": "General Products", "key": "general-products", "weight": 1.0, "source": "FALLBACK"}]
 
-        recommendations = KeywordEngine(self.db).recommend(store_id, limit=300)
+        recommendations = [] if own_keywords_only else KeywordEngine(self.db).recommend(store_id, limit=300)
         history = self._history(store_id)
         profile_keywords = []
         for item in (profile.get("sourcing") or {}).get("recipes", []):
             profile_keywords.append((item.get("keyword", "") if isinstance(item, dict) else str(item), "PROFILE_RECIPE"))
-        profile_keywords.extend((str(x), "INCLUDE") for x in profile.get("include_keywords", []))
+        if not (own_keywords_only and profile_keywords):
+            profile_keywords.extend((str(x), "INCLUDE") for x in profile.get("include_keywords", []))
         excluded = {normalize_keyword(x) for x in profile.get("exclude_keywords", [])}
         risk_terms = [normalize_keyword(term) for rule in profile.get("risk_rules", []) for term in rule.get("terms", [])]
         for group in unique:
@@ -150,7 +152,7 @@ class CategoryPlanner:
                 if group["source"] in {"PROFILE", "PROFILE_FALLBACK", "FALLBACK"} or any(t in normalize_keyword(value) for t in group["name"].casefold().split()):
                     seeds.append((value, rec.get("source", "KEYWORD_ENGINE")))
             matching_rules = [rule for rule in TOPIC_RULES if rule[1] == group["name"]]
-            if matching_rules:
+            if matching_rules and not own_keywords_only:
                 _, _, _matches, terms = matching_rules[0]
                 roots = profile.get("category") or profile.get("concept") or ""
                 seeds.extend((f"{roots} {term}".strip(), "LOCAL_TEMPLATE") for term in terms)
@@ -162,8 +164,9 @@ class CategoryPlanner:
             base_terms = ("organizer", "storage", "accessories", "holder", "travel", "container", "rack", "basket", "tray", "bin", "bag", "box")
             modifiers = ("compact", "large", "foldable", "portable", "adjustable", "waterproof",
                          "heavy duty", "with pockets", "for home", "for travel", "with lid", "space saving")
-            seeds.extend((f"{group['name']} {term} {modifier}", "LOCAL_TEMPLATE")
-                         for term in base_terms for modifier in modifiers)
+            if not own_keywords_only or not seeds:
+                seeds.extend((f"{group['name']} {term} {modifier}", "LOCAL_TEMPLATE")
+                             for term in base_terms for modifier in modifiers)
             scored = []
             for keyword, source in _dedupe(seeds):
                 normalized = normalize_keyword(keyword)

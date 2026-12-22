@@ -70,10 +70,15 @@ from .v2_service import (
     open_package, product_detail, product_page,
 )
 from .beginner import BEGINNER_NAV_GROUPS, GLOBAL_UI_CSS
+from .easy import EasyScreens
 from .production_control_center import (GATE_ACTION_REGISTRY, gate_board_rows,
     production_summary, resolve_gate_click)
 
 NAV_ITEMS = [
+    ("/", "home", "홈"),
+    ("/shops", "storefront", "내 샵"),
+    ("/spark", "outbox", "스파크센터"),
+    ("/setup", "settings", "처음 설정"),
     ("/theme-operations", "hub", "여러 스토어 테마 관리"),
     ("/production", "rocket_launch", "실전 스토어 완성"),
     ("/completion", "fact_check", "스토어 완성"),
@@ -82,7 +87,7 @@ NAV_ITEMS = [
     ("/build", "rocket_launch", "스토어 자동 구축"),
     ("/pilot", "science", "Cabin Tidy 파일럿"),
     ("/brand", "palette", "브랜드·로고·파비콘"),
-    ("/", "dashboard", "대시보드"),
+    ("/dashboard", "dashboard", "샵별 상세 현황"),
     ("/stores", "storefront", "스토어"),
     ("/sourcing", "travel_explore", "소싱"),
     ("/collections", "collections_bookmark", "컬렉션 자동화"),
@@ -303,15 +308,21 @@ class OperatorUI:
         with ui.header().classes("bg-white text-slate-900 border-b border-slate-200 items-center"):
             ui.label(title).classes("text-lg font-semibold")
             ui.space()
-            options = {store["store_id"]: selector_label(store["profile"], store_metadata(store["store_id"])) for store in self.stores}
-            ui.select(options, value=self.current_store, label="Store").classes("w-64").on_value_change(
-                lambda event: self._set_store(event.value, path)
-            )
+            if path not in {"/", "/shops", "/spark", "/setup"}:  # those screens cover every shop at once
+                self.stores = list_stores()
+                options = {store["store_id"]: selector_label(store["profile"], store_metadata(store["store_id"])) for store in self.stores}
+                ui.select(options, value=self.current_store, label="샵 고르기").classes("w-64").on_value_change(
+                    lambda event: self._set_store(event.value, path)
+                )
         with ui.column().classes("w-full max-w-[1600px] mx-auto p-6 gap-6"):
             if path == "/completion": self._store_completion()
             elif path == "/production": self._production_golden_path()
             elif path == "/source-safety": self._source_safety()
-            elif path == "/": self._dashboard()
+            elif path == "/": EasyScreens(ui).home()
+            elif path == "/shops": EasyScreens(ui).shops()
+            elif path == "/spark": EasyScreens(ui).spark()
+            elif path == "/setup": EasyScreens(ui).setup()
+            elif path == "/dashboard": self._dashboard()
             elif path == "/build": self._store_build()
             elif path == "/pilot": self._shopify_pilot()
             elif path == "/brand": self._brand_automation()
@@ -340,13 +351,13 @@ class OperatorUI:
                     ui.label("001 | Cabin Tidy — GOLDEN REFERENCE").classes("text-xl font-bold")
                     ui.label(f"PAUSED_REFERENCE · ShopSource evidence {bootstrap['evidence']} = {bootstrap['progress_percent']}% · read-only reference")
                 else:
-                    ui.label("002 | Garage / Workshop — PRODUCTION BUILD").classes("text-xl font-bold")
+                    ui.label(selector_label(selected["profile"], store_metadata(self.current_store))).classes("text-xl font-bold")
                     ui.label(f"Brand: {bootstrap['brand']} · Reference: 001 Cabin Tidy · Shopify: {bootstrap['shopify']}")
-                    ui.label(f"Current step: {bootstrap['current_step']} · Store 002 real production progress: {bootstrap['progress_percent']}%")
+                    ui.label(f"Current step: {bootstrap['current_step']} · 실전 진행률: {bootstrap['progress_percent']}%")
                     if bootstrap.get("blocker"):
                         ui.label(bootstrap["blocker"]).classes("text-orange-700 font-semibold")
         if selected and bootstrap.get("role") == "PRODUCTION_BUILD":
-            self._heading("Store 002 Production Build", "현재 단계와 다음 실제 행동을 우선합니다. 코드 capability는 Store 002 실전 진행률에 합산하지 않습니다.")
+            self._heading("실전 샵 만들기", "현재 단계와 다음 실제 행동을 우선합니다. 코드 capability는 Store 002 실전 진행률에 합산하지 않습니다.")
         else:
             self._heading("Golden Reference", "Cabin Tidy는 비교용 quality reference입니다. 기존 evidence와 pilot/batch 상태를 변경하지 않습니다.")
         service = ProductionGoldenPathService()
@@ -1190,23 +1201,10 @@ class OperatorUI:
 
     def _store_build(self):
         ui = self.ui
-        from ..automation import WorkflowAutomationService, store_build_workflow
-        self._heading("자동으로 스토어 완성", "안전한 계획과 검사는 자동으로 진행하고, 비용이나 실제 외부 변경에서만 멈춥니다.")
-        beginner_auto=_workflow_service(); beginner_state={"run_id":None}
+        self._heading("샵 하나를 단계별로 만들기", "전문가용 화면입니다. 비용이나 실제 외부 변경에서만 멈춥니다.")
         with ui.card().classes("w-full rounded-xl border-2 border-blue-200 p-5"):
-            ui.label("원클릭 AUTO").classes("ss-card-title")
-            ui.label("Store Profile → Source Safety → 상품 → 컬렉션 → 브랜드 → 메뉴 → 홈페이지 → 완성도 검사를 이어서 진행합니다.").classes("ss-help")
-            auto_status=ui.label("자동 구축을 시작할 수 있습니다.").classes("font-semibold")
-            auto_progress=ui.linear_progress(value=0).classes("w-full")
-            def auto_build():
-                result=beginner_auto.create_run(self.current_store,"STORE_COMPLETION",store_build_workflow(),mode="AUTO")
-                result=beginner_auto.run(result["run_id"]); beginner_state["run_id"]=result["run_id"]
-                auto_progress.value=result["progress_percent"]/100; auto_status.set_text(f"{result['status']} · {result['completed_tasks']} / {result['total_tasks']}")
-            with ui.row().classes("gap-3"):
-                ui.button("자동 구축 시작",on_click=auto_build,icon="auto_awesome").props("color=primary size=lg")
-                ui.button("일시정지",on_click=lambda:beginner_auto.pause(beginner_state["run_id"]) if beginner_state["run_id"] else None,icon="pause").props("outline")
-                ui.button("계속",on_click=lambda:beginner_auto.resume(beginner_state["run_id"]) if beginner_state["run_id"] else None,icon="play_arrow").props("outline")
-                ui.button("중단",on_click=lambda:beginner_auto.stop(beginner_state["run_id"]) if beginner_state["run_id"] else None,icon="stop").props("outline color=negative class=ml-6")
+            ui.label("여러 샵을 한 번에 자동 실행하려면 홈 화면을 쓰세요.").classes("font-semibold")
+            ui.button("홈에서 자동 실행",on_click=lambda:ui.navigate.to("/"),icon="play_arrow").props("color=primary")
         with ui.expansion("전문가 구축 설정",icon="tune",value=False).classes("w-full"):
             ui.label("아래 기존 단계별 설정은 전문가용입니다.").classes("ss-help")
         ui.label("실제 소싱·Shopify 쓰기·유료 이미지 생성은 LIVE 실행과 해당 옵션을 모두 선택해야 합니다. Navigation/Theme 쓰기는 별도 확인을 거치며 지원되지 않는 테마는 수동 단계로 남습니다.").classes("text-sm text-amber-800")
@@ -3829,7 +3827,7 @@ class OperatorUI:
         with ui.row().classes("w-full grid grid-cols-1 lg:grid-cols-3 gap-5"):
             with ui.card().classes("rounded-xl border-2 border-blue-200 p-5"):
                 ui.label("오늘 할 일").classes("ss-card-title")
-                ui.label("Cabin Tidy 실전 스토어 만들기").classes("ss-card-title")
+                ui.label("실전 스토어 만들기").classes("ss-card-title")
                 ui.button("실전 스토어 자동 구축 시작",on_click=lambda:ui.navigate.to("/production"),icon="rocket_launch").props("color=primary size=lg")
                 ui.label("Source 안전검사를 먼저 완료하세요." if not interrupted else "중단된 자동 작업을 이어서 확인하세요.")
                 ui.button("자동으로 진행",on_click=lambda:ui.navigate.to("/source-safety"),icon="auto_awesome").props("color=primary")
@@ -4089,12 +4087,12 @@ class OperatorUI:
         selected_store.on_value_change(lambda _event: refresh_selected_card())
         refresh_selected_card()
 
-        def run_primary_action():
+        async def run_primary_action():
             action = primary_action_state["action"]
             if action == "credential":
                 open_credentials()
             elif action in ("check", "connection", "cli"):
-                check_one()
+                await check_one()
             else:
                 ui.navigate.to("/")
 
@@ -5439,8 +5437,12 @@ def main():
     app.add_middleware(CORSMiddleware, allow_origin_regex=r"chrome-extension://[a-p]{32}",
                        allow_methods=["GET", "POST", "OPTIONS"],
                        allow_headers=["Content-Type", "X-ShopSource-Pairing"])
+    from ..autopilot import AutopilotLoop
     install_capture_routes(app)
     OperatorUI(ui)
+    loop = AutopilotLoop()
+    app.on_startup(loop.start)
+    app.on_shutdown(loop.stop)
     ui.run(title="ShopSource Studio", host=args.host, port=args.port, reload=False, show=not args.no_browser)
 
 

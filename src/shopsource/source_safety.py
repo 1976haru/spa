@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .db import connect
+from .pricing import get_policy, resolve_price
 from .security import redact_value
 
 AVAILABILITY = {"IN_STOCK", "OUT_OF_STOCK", "LIMITED", "PREORDER", "BACKORDER", "UNKNOWN", "SOURCE_ERROR"}
@@ -340,6 +341,7 @@ class SourceSafetyService:
         ids = sorted({int(value) for value in product_ids})
         if not ids: return []
         settings = self.settings(store_id); policy = settings["price_policy"]; freshness_policy = settings["freshness"]
+        selling_policy = get_policy(store_id, db=self.db); listed_cost = {}
         snapshots = {}; latest_anys = {}; product_data = {}; first_prices = {}
         # Stay below SQLite's variable limit while avoiding one lookup per product.
         with connect(self.db) as con:
@@ -351,7 +353,8 @@ class SourceSafetyService:
                 query = f"""SELECT * FROM (SELECT s.*,ROW_NUMBER() OVER(PARTITION BY product_id ORDER BY observed_at DESC,id DESC) rank
                     FROM source_product_snapshots s WHERE product_id IN ({marks})) WHERE rank=1"""
                 latest_anys.update({row["product_id"]: dict(row) for row in con.execute(query, group)})
-                for row in con.execute(f"SELECT id,raw_json FROM products WHERE id IN ({marks})", group): product_data[row["id"]] = row["raw_json"]
+                for row in con.execute(f"SELECT id,raw_json,price,currency FROM products WHERE id IN ({marks})", group):
+                    product_data[row["id"]] = row["raw_json"]; listed_cost[row["id"]] = (row["price"], row["currency"])
                 query = f"""SELECT * FROM (SELECT product_id,source_price,ROW_NUMBER() OVER(PARTITION BY product_id ORDER BY observed_at,id) rank
                     FROM source_product_snapshots WHERE product_id IN ({marks}) AND source_price IS NOT NULL) WHERE rank=1"""
                 first_prices.update({row["product_id"]: row["source_price"] for row in con.execute(query, group)})
@@ -376,7 +379,8 @@ class SourceSafetyService:
             try:
                 raw = json.loads(product_data.get(product_id) or "{}")
                 if not isinstance(raw, dict): raw = {}
-                selling = raw.get("shopify_selling_price", raw.get("store_selling_price"))
+                listed = listed_cost.get(product_id, (None, "USD"))
+                selling = resolve_price(raw, listed[0], selling_policy, listed[1])
                 if selling is not None: selling=float(selling)
             except (TypeError, ValueError, json.JSONDecodeError): selling=None
             current = successful.get("source_price") if successful else None

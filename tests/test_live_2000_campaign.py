@@ -136,7 +136,7 @@ def test_search_page_captured_once(tmp_path):
 
 def test_campaign_resume_reuses_same_search_tab():
     source = (Path(__file__).parents[1] / "browser_extension/shopsource_capture/background.js").read_text(encoding="utf-8")
-    assert "validSearchWorker(message.campaignId)" in source
+    assert "runCampaign(message.campaignId" in source
     assert "chrome.tabs.update(prior,{url:target.href,active:false})" in source
 
 

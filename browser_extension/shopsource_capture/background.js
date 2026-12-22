@@ -12,7 +12,7 @@ const HANDSHAKE_INTERVAL_MS = 500;
 
 async function config() {
   const value = await chrome.storage.local.get(['bridgeUrl', 'pairingCode', 'storeId']);
-  if (!value.pairingCode || !value.storeId) throw new Error('Set the ShopSource pairing code and Store ID in extension options.');
+  if (!value.pairingCode) throw new Error('ShopSource 화면에서 [크롬과 연결]을 먼저 눌러 주세요.');
   return {...value, base:(value.bridgeUrl || API_DEFAULT).replace(/\/$/, '')};
 }
 async function api(path, body, method = 'POST') {
@@ -25,7 +25,7 @@ async function api(path, body, method = 'POST') {
 async function sendCapture(kind, payload) {
   const settings = await config();
   const route = kind === 'search' ? '/api/capture/search-results' : '/api/capture/product-detail';
-  const response = await fetch(settings.base + route, {method:'POST',headers:{'Content-Type':'application/json','X-ShopSource-Pairing':settings.pairingCode},body:JSON.stringify({...payload,store_id:settings.storeId})});
+  const response = await fetch(settings.base + route, {method:'POST',headers:{'Content-Type':'application/json','X-ShopSource-Pairing':settings.pairingCode},body:JSON.stringify({...payload,store_id:settings.storeId || ''})});
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body.error || `ShopSource bridge error (${response.status})`);
   return body;
@@ -398,6 +398,37 @@ async function openNext(runId) {
     }
   } finally { openingRuns.delete(runId); }
 }
+async function runCampaign(campaignId,action) {
+  const campaign=await api(`/api/capture/campaigns/${encodeURIComponent(campaignId)}/action`,{action});
+  if(campaign.search_instruction) {
+    const worker=await validSearchWorker(campaignId);
+    if(worker) {
+      const tab=await chrome.tabs.get(worker.tabId).catch(()=>null);
+      if(tab&&tab.status==='complete'&&worker.lastCapturedUrl!==normalizedSearchPage(tab.url||'')) triggerCampaignSearchCapture(tab.id,campaignId);
+      else await navigateCampaign(campaign.search_instruction);
+    } else await navigateCampaign(campaign.search_instruction);
+  }
+  if(campaign.batch_run_id&&campaign.status==='DETAILING') await openNext(campaign.batch_run_id);
+  return campaign;
+}
+// ShopSource only names a campaign after the operator pressed start there, one campaign at a time.
+const autopilotCampaigns = new Set();
+async function pollAutopilot() {
+  try {
+    const next=await api('/api/capture/autopilot/next',undefined,'GET');
+    if(!next.campaign_id) return;
+    for(const id of autopilotCampaigns) if(id!==next.campaign_id) { autopilotCampaigns.delete(id); await closeSearchWorker(id); }
+    autopilotCampaigns.add(next.campaign_id);
+    await runCampaign(next.campaign_id,'RESUME');
+  } catch(_error) { /* ShopSource is closed or not paired yet; the next alarm tries again */ }
+}
+async function closeSearchWorker(campaignId) {
+  const record=searchWorkerTabs.get(campaignId);
+  await clearSearchWorker(campaignId);
+  if(record) { try { await chrome.tabs.remove(record.tabId); } catch(_error) {} }
+}
+chrome.alarms.create('shopsource-autopilot',{periodInMinutes:0.5});
+chrome.alarms.onAlarm.addListener(alarm=>{ if(alarm.name==='shopsource-autopilot') restorePromise.then(pollAutopilot); });
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === 'shopsource-capture') {
     sendCapture(message.kind,message.payload).then(async result => {
@@ -429,18 +460,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message?.type === 'shopsource-campaign-command') {
-    api(`/api/capture/campaigns/${encodeURIComponent(message.campaignId)}/action`,{action:message.action||'RESUME'}).then(async campaign=>{
-      if(campaign.search_instruction) {
-        const worker=await validSearchWorker(message.campaignId);
-        if(worker) {
-          const tab=await chrome.tabs.get(worker.tabId).catch(()=>null);
-          if(tab&&tab.status==='complete'&&worker.lastCapturedUrl!==normalizedSearchPage(tab.url||'')) triggerCampaignSearchCapture(tab.id,message.campaignId);
-          else await navigateCampaign(campaign.search_instruction);
-        } else await navigateCampaign(campaign.search_instruction);
-      }
-      if(campaign.batch_run_id&&campaign.status==='DETAILING') await openNext(campaign.batch_run_id);
-      sendResponse({ok:true,campaign});
-    }).catch(error=>sendResponse({ok:false,error:error.message})); return true;
+    runCampaign(message.campaignId,message.action||'RESUME').then(campaign=>sendResponse({ok:true,campaign}))
+      .catch(error=>sendResponse({ok:false,error:error.message})); return true;
+  }
+  if (message?.type === 'shopsource-pair') {
+    chrome.storage.local.set({pairingCode:message.code,bridgeUrl:API_DEFAULT}).then(async()=>{
+      await api('/api/capture/health',undefined,'GET'); pollAutopilot(); sendResponse({ok:true});
+    }).catch(error=>sendResponse({ok:false,error:error.message}));
+    return true;
   }
   if(message?.type==='shopsource-campaign-event') {
     sendCampaignEvent(String(message.campaignId||''),String(message.event||''),message.payload||{}).then(()=>sendResponse({ok:true}));

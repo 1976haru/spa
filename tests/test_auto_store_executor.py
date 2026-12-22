@@ -67,7 +67,7 @@ def test_auto_store_extension_accepts_ac_campaign_and_explicit_start_only():
     assert "(?:LC|AC)_" in bridge
     assert "RUNNING_SEARCH" in background
     assert "shopsource-campaign-capture" in search
-    assert manifest["version"] == "0.1.7"
+    assert manifest["version"] == "0.2.0"
 
 
 @pytest.mark.parametrize("target", [2000, 10000, 50000])

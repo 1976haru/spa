@@ -405,9 +405,13 @@ class StoreBuildOrchestrator:
                 from .connectors.spark_center_package import SparkCenterPackageService
                 package = SparkCenterPackageService().create(store_id=store_id, statuses=sorted({"PRIMARY", "RESERVE_A", "RESERVE_B", "RESERVE_C", "LOW_RESERVE", "HIGH_RESERVE", "REVIEW"}), limit=int(options.get("source_target", 2000)), db=self.db)
                 from .connectors.spark_center_package import stage_package_for_spark_desktop
-                staged = stage_package_for_spark_desktop(package["package_id"], db=self.db)
-                return {"status": "MANUAL_ACTION_REQUIRED", "manual_gate": "SPARK_UPLOAD", "package_id": package["package_id"],
-                        "staged_path": str(staged), "instructions": "Review the safe Spark Desktop staging folder, upload in SparkShopify manually, then resume after confirming upload."}
+                try:
+                    staged_path = stage_package_for_spark_desktop(package.package_id, db=self.db)["destination_path"]
+                except (FileNotFoundError, RuntimeError):
+                    staged_path = ""  # Spark Desktop is not installed here; the ready folder is still usable.
+                return {"status": "MANUAL_ACTION_REQUIRED", "manual_gate": "SPARK_UPLOAD", "package_id": package.package_id,
+                        "package_path": str(package.folder), "product_count": package.product_count,
+                        "staged_path": staged_path, "instructions": "Review the safe Spark Desktop staging folder, upload in SparkShopify manually, then resume after confirming upload."}
             product_run_id = data.get("product_sync_run_id") or data.get("product_sync_result", {}).get("run_id")
             if not product_run_id:
                 return {"status": "FAILED", "verified": False, "instructions": "상품 동기화 실행 ID가 없어 결과를 검증할 수 없습니다."}

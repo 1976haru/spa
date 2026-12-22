@@ -205,6 +205,34 @@ def create_store_profile(profile: dict, db=None) -> Path:
     return path
 
 
+def change_store_profile(store_id: str, *, store_name: str | None = None, design_preset: str | None = None,
+                         db=None) -> dict:
+    """Rename a shop or give it another look, in the database and in its profile file."""
+    from ..design_presets import apply_preset
+    from ..paths import STORE_DIR
+    from ..store_portfolio import store_metadata
+    if store_metadata(store_id).get("role") == "GOLDEN_REFERENCE":
+        raise PermissionError("참고용 샵은 바꿀 수 없습니다.")
+    profile = get_store(store_id, db)
+    if store_name is not None:
+        if not store_name.strip():
+            raise ValueError("샵 이름을 입력하세요.")
+        profile["store_name"] = store_name.strip()
+    if design_preset is not None:
+        profile = apply_preset(profile, design_preset)
+    target = None
+    for path in STORE_DIR.glob("*.json"):  # the last matching file is the one loaded at start-up
+        try:
+            if json.loads(path.read_text(encoding="utf-8")).get("store_id") == store_id:
+                target = path
+        except (OSError, json.JSONDecodeError, AttributeError):
+            continue
+    upsert_store(profile, db)
+    if target is not None:
+        target.write_text(json.dumps(profile, ensure_ascii=False, indent=2), encoding="utf-8")
+    return profile
+
+
 def create_spark_package(store_id: str, statuses: list[str], limit: int, asins: list[str] | None = None, db=None):
     return SparkCenterPackageService().create(store_id=store_id, statuses=statuses, limit=limit, asins=asins, db=db)
 

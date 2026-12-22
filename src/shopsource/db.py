@@ -201,6 +201,48 @@ CREATE TABLE IF NOT EXISTS app_settings (
     updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS sales_channels (
+    channel_key TEXT PRIMARY KEY,
+    label TEXT NOT NULL,
+    added_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS autopilot_runs (
+    run_id TEXT PRIMARY KEY,
+    status TEXT NOT NULL,
+    options_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS autopilot_shops (
+    run_id TEXT NOT NULL REFERENCES autopilot_runs(run_id) ON DELETE CASCADE,
+    store_id TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    message TEXT NOT NULL DEFAULT '',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    retry_after TEXT,
+    needs_collection INTEGER NOT NULL DEFAULT 0,
+    collected INTEGER NOT NULL DEFAULT 0,
+    campaign_id TEXT,
+    dispatch_now INTEGER NOT NULL DEFAULT 0,
+    dispatched_at TEXT,
+    package_id TEXT,
+    product_count INTEGER NOT NULL DEFAULT 0,
+    result_json TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY(run_id,store_id)
+);
+
+CREATE TABLE IF NOT EXISTS autopilot_shipments (
+    store_id TEXT NOT NULL,
+    asin TEXT NOT NULL,
+    package_id TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY(store_id,asin)
+);
+
 CREATE TABLE IF NOT EXISTS browser_capture_runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     run_id TEXT NOT NULL UNIQUE,
