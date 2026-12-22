@@ -32,7 +32,7 @@ def test_amazon_goods_only_go_to_shopify_while_every_mall_has_a_desk():
     assert set(ROUTES) == {"SPARK", "SHOPIFY_DRAFT"}
     assert all(channel.ready for channel in CHANNELS.values())
     assert {key: channel.desk for key, channel in CHANNELS.items() if channel.desk} == {
-        "shopee": "SHEET", "coupang": "API", "smartstore": "API", "ai_group": "GROUP", "health": "CONSIGN", "farm": "CONSIGN", "danggeun": "GROUP"}
+        "shopee": "SHEET", "coupang": "API", "smartstore": "API", "ai_group": "BROKER", "health": "CONSIGN", "farm": "CONSIGN", "danggeun": "GROUP"}
     assert find_route("SPARK")[1].live is False and find_route("SHOPIFY_DRAFT")[1].live is True
     with pytest.raises(ValueError):
         find_route("smartstore")

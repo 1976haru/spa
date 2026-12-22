@@ -11,10 +11,13 @@ from urllib.parse import quote
 from dataclasses import dataclass
 
 from ..autopilot import COLLECTING, NEEDS_USER, UPLOAD_NEEDED
-from ..channels import API, CONSIGN, DEFAULT_CHANNEL, GROUP, add_mall, addable_malls, list_malls, remove_mall
+from ..channels import API, BROKER, CONSIGN, DEFAULT_CHANNEL, GROUP, add_mall, addable_malls, list_malls, remove_mall
 from ..db import connect
 from ..pricing import get_policy
+from ..trade import broker
 from ..trade import store as trade_store
+from ..trade.guides import WORDS, in_order
+from .broker import BrokerScreens
 from .easy import EasyScreens, duration_text, is_reference
 from .trade import KIND_OF, TradeScreens
 from .v2_service import list_stores
@@ -95,6 +98,9 @@ def next_step(run: dict | None, setup: dict, shops: int, trade: dict | None = No
     fresh = sum(counts.get(trade_store.NEW, 0) for counts in trade["orders"].values()) if trade else 0
     if fresh:
         return NextStep(f"새 주문이 {fresh}건 들어왔습니다", "버튼 한 번으로 확인하고 공급처 주문서까지 만듭니다.", "주문함 열기", "/orders")
+    urgent = (trade.get("broker") or {}).get("urgent") if trade else None
+    if urgent:
+        return NextStep(f"공동구매: {urgent['text']}", f"{urgent['title']} · {urgent['why']}", "공동구매 열기", "/mall/ai_group")
     if not setup["price"]:
         return NextStep("얼마를 남길지 정해 주세요", "한 번만 정하면 모든 상품 가격이 자동으로 계산됩니다.", "이익 정하기", "/setup")
     if not shops:
@@ -121,7 +127,7 @@ def own_shops() -> int:
     return sum(1 for store in list_stores() if not is_reference(store))
 
 
-class HubScreens(TradeScreens, EasyScreens):
+class HubScreens(BrokerScreens, TradeScreens, EasyScreens):
     # ---- menu ---------------------------------------------------------------------------------
 
     def menu(self, path: str, mall_key: str = "") -> None:
@@ -150,11 +156,13 @@ class HubScreens(TradeScreens, EasyScreens):
 
     def home(self) -> None:
         def snapshot():
-            return self.autopilot.latest(), self._setup_state(), list_malls(), own_shops(), trade_store.summary()
+            return self.autopilot.latest(), self._setup_state(), list_malls(), own_shops(), {**trade_store.summary(), "broker": broker.glance()}
 
         def draw(state, refresh):
             run, setup, malls, shops, trade = state
             self._next_banner(next_step(run, setup, shops, trade))
+            self.ui.button("쇼핑몰이 처음이신가요? 무엇부터 할지 보기", on_click=lambda: self._first_time_dialog(malls), icon="menu_book").props(
+                "outline no-caps").classes("bg-white")
             with self.ui.element("div").classes("hub-street"):
                 for mall in malls:
                     self._storefront(mall, run, trade)
@@ -217,12 +225,36 @@ class HubScreens(TradeScreens, EasyScreens):
     @staticmethod
     def _window(mall: dict, trade: dict) -> tuple[str, str]:
         """The two facts worth seeing from the street."""
+        if mall["desk"] == BROKER:
+            return f"진행 {trade['broker']['open']}건", f"오늘 할 일 {trade['broker']['todo']}개"
         key, fresh = mall["key"], trade["orders"].get(mall["key"], {}).get(trade_store.NEW, 0)
         if mall["desk"] == CONSIGN:
             return f"상품 {trade['kinds'].get(KIND_OF[key], 0)}개", "공급처가 보내 줍니다"
         if mall["desk"] == GROUP:
             return f"모집 {trade['groups'].get(key, 0)}개", f"보낼 주문 {fresh}건"
         return f"주문 {fresh}건", f"올린 상품 {trade['listed'].get(key, 0)}개" if mall["desk"] == API else "엑셀로 올립니다"
+
+    def _first_time_dialog(self, malls: list[dict]) -> None:
+        ui, names = self.ui, {mall["key"]: mall for mall in malls}
+        with ui.dialog() as dialog, ui.card().classes("w-[860px] max-w-[96vw] gap-4 rounded-2xl p-6"):
+            ui.label("무엇부터 하면 좋을까요?").classes("ss-card-title")
+            ui.label("상품을 사 두지 않아도 되고 준비할 것이 적은 순서로 놓았습니다. 한 번에 하나만 해 보고, 첫 정산까지 끝낸 다음 다음 것으로 넘어가세요.")
+            for number, (key, guide) in enumerate(in_order(names), 1):
+                with ui.expansion(f"{number}. {names[key]['label']}: {guide.what}", value=number == 1).classes("w-full border-b border-slate-200"):
+                    for label, text in (("먼저 준비할 것", guide.need), ("돈이 들어오는 때", guide.money), ("첫 시도", guide.first), ("조심할 것", guide.care)):
+                        with ui.row().classes("w-full gap-3 no-wrap py-1"):
+                            ui.label(label).classes("font-bold").style("min-width:120px")
+                            ui.label(text)
+                    ui.button("들어가기", on_click=lambda _, key=key: ui.navigate.to(mall_path(key))).props("outline")
+            with ui.expansion("쉬운 말 풀이", icon="translate").classes("w-full"):
+                for word, meaning in WORDS.items():
+                    with ui.row().classes("w-full gap-3 no-wrap py-1"):
+                        ui.label(word).classes("font-bold").style("min-width:104px")
+                        ui.label(meaning)
+            ui.label("강의나 후기에 나오는 수입은 광고인 경우가 많고 확인할 수 없습니다. 돈을 내기 전에 무료로 할 수 있는 첫 시도부터 해 보세요.").classes("ss-help")
+            ui.button("닫기", on_click=dialog.close).props("flat").classes("self-end")
+        dialog.on("hide", dialog.delete)
+        dialog.open()
 
     def _add_mall_dialog(self, refresh) -> None:
         ui, known = self.ui, addable_malls()

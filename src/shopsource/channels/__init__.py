@@ -57,8 +57,10 @@ class Channel:
 
 # API: official connection.  SHEET: Excel in and out.  GROUP: group purchases.
 # CONSIGN: a kind of goods with its own rules, sold through the other malls.
-API, SHEET, GROUP, CONSIGN = "API", "SHEET", "GROUP", "CONSIGN"
+# BROKER: connecting suppliers with influencers for a commission.
+API, SHEET, GROUP, CONSIGN, BROKER = "API", "SHEET", "GROUP", "CONSIGN", "BROKER"
 _CONSIGNMENT = ("공급처 상품 고르기", "가격 정하기", "올리기", "공급처에 주문 넘기기")
+_BROKER = ("업체와 상품 찾기", "인플루언서 찾기", "제안하고 합의하기", "팔고 정산하기")
 _GROUP_BUY = ("상품 고르기", "가격 정하기", "사람 모으기", "마감하고 정산하기")
 CHANNELS: dict[str, Channel] = {channel.key: channel for channel in (
     Channel("shopify", "쇼피파이", "USD", "미국 손님에게 파는 내 샵", "#0f766e", routes=(
@@ -68,7 +70,7 @@ CHANNELS: dict[str, Channel] = {channel.key: channel for channel in (
     Channel("shopee", "쇼피", "KRW", "해외 손님에게 파는 역직구", "#c2410c", desk=SHEET),
     Channel("coupang", "쿠팡", "KRW", "쿠팡에서 한국 손님에게", "#b4134f", desk=API),
     Channel("smartstore", "스마트스토어", "KRW", "네이버에서 한국 손님에게", "#15803d", desk=API),
-    Channel("ai_group", "AI 공동구매", "KRW", "사람을 모아 함께 싸게", "#6d4ad6", _GROUP_BUY, desk=GROUP),
+    Channel("ai_group", "AI 공동구매", "KRW", "업체와 인플루언서를 이어 주고 수수료", "#6d4ad6", _BROKER, desk=BROKER),
     Channel("health", "건강식품", "KRW", "공급처가 대신 보내는 위탁", "#1d5fbf", _CONSIGNMENT, desk=CONSIGN),
     Channel("farm", "농수산물", "KRW", "산지에서 바로 보내는 위탁", "#8a5a0a", _CONSIGNMENT, desk=CONSIGN),
     Channel("danggeun", "당근 공동구매", "KRW", "동네 손님을 모아 함께", "#a8420f", _GROUP_BUY, on_street=False, desk=GROUP),
