@@ -72,6 +72,7 @@ from .v2_service import (
 from ..channels import DEFAULT_CHANNEL, list_malls
 from .beginner import BEGINNER_NAV_GROUPS, GLOBAL_UI_CSS
 from .design import register_preview
+from .trade import register_print
 from .hub import HUB_CSS, HubScreens
 from .production_control_center import (GATE_ACTION_REGISTRY, gate_board_rows,
     production_summary, resolve_gate_click)
@@ -87,6 +88,10 @@ NAV_ITEMS = [
     ("/goods", "sell", "내 상품"),
     ("/orders", "local_shipping", "주문함"),
     ("/tools", "handyman", "작업 도구"),
+    ("/collect", "travel_explore", "상품 모으기"),
+    ("/promo", "campaign", "홍보와 손님"),
+    ("/money", "payments", "정산과 세금"),
+    ("/identity", "brush", "로고와 내 상품"),
     ("/theme-operations", "hub", "여러 스토어 테마 관리"),
     ("/production", "rocket_launch", "실전 스토어 완성"),
     ("/completion", "fact_check", "스토어 완성"),
@@ -311,7 +316,7 @@ class OperatorUI:
         ui.colors(primary="#2563eb", secondary="#475569", accent="#14b8a6",
                   positive="#16a34a", negative="#dc2626", warning="#d97706")
         ui.query("body").classes("hub-page ss-comfortable")
-        simple = path in {"/", "/mall/{key}", "/make/{key}", "/design", "/shops", "/spark", "/setup", "/goods", "/orders", "/tools"}  # these screens cover every shop at once
+        simple = path in {"/", "/mall/{key}", "/make/{key}", "/design", "/shops", "/spark", "/identity", "/setup", "/goods", "/collect", "/orders", "/promo", "/money", "/tools"}  # these screens cover every shop at once
         drawer = ui.left_drawer(value=None).classes("bg-white gap-1 p-4").props("width=264 breakpoint=900 bordered")
         with drawer:
             hub.menu(path, mall_key)
@@ -338,13 +343,16 @@ class OperatorUI:
             elif path == "/": hub.home()
             elif path == "/mall/{key}": hub.mall(mall_key)
             elif path == "/make/{key}": hub.make(mall_key)
-            elif path in {"/design", "/shops", "/spark"}:
+            elif path in {"/design", "/shops", "/spark", "/identity"}:
                 hub.mall_header(next(mall for mall in list_malls() if mall["key"] == DEFAULT_CHANNEL), path)
-                {"/design": hub.design, "/shops": hub.shops, "/spark": hub.spark}[path]()
+                {"/design": hub.design, "/shops": hub.shops, "/spark": hub.spark, "/identity": hub.identity}[path]()
             elif path == "/setup": hub.setup()
             elif path == "/goods": hub.goods()
             elif path == "/orders": hub.orders()
             elif path == "/tools": hub.tools()
+            elif path == "/collect": hub.collect()
+            elif path == "/promo": hub.promo()
+            elif path == "/money": hub.money()
             elif path == "/dashboard": self._dashboard()
             elif path == "/build": self._store_build()
             elif path == "/pilot": self._shopify_pilot()
@@ -5458,6 +5466,7 @@ def main():
     image_root.mkdir(parents=True, exist_ok=True)
     app.add_static_files("/collection_images", str(image_root))
     register_preview(app)
+    register_print(app)
     app.add_middleware(CORSMiddleware, allow_origin_regex=r"chrome-extension://[a-p]{32}",
                        allow_methods=["GET", "POST", "OPTIONS"],
                        allow_headers=["Content-Type", "X-ShopSource-Pairing"])

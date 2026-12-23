@@ -26,8 +26,10 @@ ORDER_HEADINGS = {
     "buyer": ("주문자", "구매자", "구매자명", "입금자"), "receiver": ("받는분", "수취인", "수취인명", "수령인", "receivername"),
     "phone": ("전화", "전화번호", "연락처", "수취인연락처", "수취인연락처1", "수취인전화번호", "휴대폰", "phonenumber"), "zipcode": ("우편번호", "zipcode"),
     "address": ("주소", "배송지", "수취인주소", "통합배송지", "배송주소", "deliveryaddress"), "request_note": ("배송메시지", "배송메세지", "요청사항", "배송요청")}
-INVOICE_HEADINGS = {"key": ("주문키",), "order_no": ("주문번호",), "courier": ("택배사", "배송사", "택배회사"),
-                    "invoice": ("송장번호", "운송장번호", "운송장", "송장")}
+INVOICE_HEADINGS = {"key": ("주문키", "고객주문번호", "관리번호"), "order_no": ("주문번호", "상품주문번호"), "courier": ("택배사", "배송사", "택배회사"),
+                    "invoice": ("송장번호", "운송장번호", "운송장", "송장", "등기번호"),
+                    "receiver": ("받는분", "수취인", "수취인명", "수령인", "받는분성명", "받는사람", "수하인명"),
+                    "phone": ("전화", "전화번호", "연락처", "받는분전화번호", "수취인연락처", "수취인전화번호", "수하인전화번호", "휴대폰")}
 MAX_ROWS = 20000
 
 
@@ -140,12 +142,16 @@ def read_orders(data: bytes, filename: str) -> list[dict]:
         amount = re.sub(r"[^\d.]", "", row.get("amount", ""))
         result.append({**row, "line_id": "|".join(same) + (f"|{seen[same]}" if seen[same] > 1 else ""),
                        "order_no": row.get("order_no") or row["line_id"],
-                       "quantity": int(float(digits)), "amount": int(float(amount)) if amount else 0, "status": "NEW", "from_file": True})
+                       "quantity": int(float(digits)), "amount": int(float(amount)) if amount else 0, "exact_amount": float(amount) if amount else 0.0, "status": "NEW", "from_file": True})
     return result
 
 
 def read_invoices(data: bytes, filename: str) -> list[dict]:
-    return read_rows(data, filename, INVOICE_HEADINGS, ("key", "courier", "invoice"))
+    """Our own sheet, or the list a courier's program gives after booking."""
+    rows = read_rows(data, filename, INVOICE_HEADINGS, ("invoice",))
+    if rows and not {"key", "order_no", "receiver"} & set(rows[0]):
+        raise ValueError("어느 주문의 송장인지 알 수 있는 칸이 없습니다. 주문키, 주문번호, 받는 분 가운데 하나가 있어야 합니다.")
+    return rows
 
 
 def write_xlsx(path: Path, headings: list[str], rows: list[list], *, title: str = "표", notes: list[str] | None = None) -> Path:
@@ -188,7 +194,7 @@ def write_xlsx(path: Path, headings: list[str], rows: list[list], *, title: str 
 def supplier_sheet(path: Path, orders: list[dict], supplier: str) -> Path:
     headings = ["주문키", "받는 분", "전화", "우편번호", "주소", "배송메시지", "상품명", "옵션", "수량", "공급처 상품코드", "택배사", "송장번호"]
     rows = [[f"A{order['order_id']}", order["receiver"], order["phone"], order["zipcode"], order["address"], order["request_note"],
-             order["goods_name"] or order["product_name"], order["option_name"], order["quantity"], order["supplier_code"] or "", "", ""]
+             order["goods_name"] or order["product_name"], order["option_name"], order["quantity"] * order["units"], order["supplier_code"] or "", "", ""]
             for order in orders]
     return write_xlsx(path, headings, rows, title=supplier or "주문서", notes=[
         "택배사와 송장번호 칸을 채워 그대로 돌려주세요. 주문키는 바꾸지 마세요.",

@@ -128,6 +128,7 @@ NAME_RULES = {
     "smartstore": {"label": "스마트스토어", "most": 50, "tags": 10, "tag_most": 20, "note": "50자 안쪽이 좋습니다. 기호는 [ ] ( ) - / 만 씁니다."},
     "coupang": {"label": "쿠팡", "most": 100, "tags": 20, "tag_most": 20, "note": "휴대폰에서는 뒤가 잘리니 중요한 말을 앞에 둡니다."},
     "shopee": {"label": "쇼피 (영어)", "most": 100, "tags": 10, "tag_most": 20, "note": "무엇인지, 특징, 크기 순서로 씁니다."},
+    "qoo10": {"label": "큐텐 (우리말로 먼저)", "most": 50, "tags": 10, "tag_most": 20, "note": "우리말로 정한 다음 큐텐 화면의 [일본어 이름 만들기]로 옮깁니다."},
     "shopify": {"label": "쇼피파이 (영어)", "most": 70, "tags": 10, "tag_most": 30, "note": "검색 결과에서 잘리지 않게 70자 안쪽으로 만듭니다."},
 }
 _PUFF = re.compile(r"무료\s*배송|최저가|특가|세일|할인|이벤트|사은품|당일\s*발송|1위|베스트|강추|best\s*seller|free\s*shipping|on\s*sale|cheapest", re.I)

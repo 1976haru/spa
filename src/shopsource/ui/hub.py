@@ -14,13 +14,16 @@ from ..autopilot import COLLECTING, NEEDS_USER, UPLOAD_NEEDED
 from ..channels import API, BROKER, CONSIGN, DEFAULT_CHANNEL, GROUP, add_mall, addable_malls, list_malls, remove_mall
 from ..db import connect
 from ..pricing import get_policy
-from ..trade import broker
+from ..trade import abroad, broker, customers
 from ..trade import store as trade_store
 from ..trade.guides import WORDS, in_order, rows
 from .broker import BrokerScreens
+from .collect import CollectScreens
 from .design import DesignScreens
 from .make import MakeScreens
 from .easy import EasyScreens, duration_text, is_reference
+from .money import MoneyScreens
+from .promo import PromoScreens
 from .trade import KIND_OF, TradeScreens
 from .v2_service import list_stores
 from .workshop import WorkshopScreens
@@ -100,7 +103,7 @@ body { color:var(--ink); font-family:Pretendard,'Pretendard Variable','Malgun Go
 """
 
 # Mall menu entries whose page is one of the older shared screens.
-SHOPIFY_TABS = (("/design", "1. 샵 디자인"), ("/mall/shopify", "2. 아마존 소싱"), ("/spark", "3. 스파크센터"), ("/shops", "샵 목록"))
+SHOPIFY_TABS = (("/design", "1. 샵 디자인"), ("/mall/shopify", "2. 아마존 소싱"), ("/spark", "3. 스파크센터"), ("/identity", "로고와 내 상품"), ("/shops", "샵 목록"))
 
 
 @dataclass(frozen=True)
@@ -122,6 +125,10 @@ def next_step(run: dict | None, setup: dict, shops: int, trade: dict | None = No
     fresh = sum(counts.get(trade_store.NEW, 0) for counts in trade["orders"].values()) if trade else 0
     if fresh:
         return NextStep(f"새 주문이 {fresh}건 들어왔습니다", "버튼 한 번으로 확인하고 공급처 주문서까지 만듭니다.", "주문함 열기", "/orders")
+    if trade and trade.get("questions"):
+        return NextStep(f"답할 손님 질문이 {trade['questions']}개 있습니다", "보낼 답을 만들어 두었습니다. 고쳐서 보내기만 하면 됩니다.", "답하러 가기", "/promo?part=ask")
+    if trade and trade.get("boost"):
+        return NextStep(f"쇼피 상품을 끌어올릴 차례입니다 ({', '.join(trade['boost'])})", "네 시간이 지났습니다. 다음 상품 다섯 개를 골라 두었습니다.", "순서표 보기", "/mall/shopee")
     urgent = (trade.get("broker") or {}).get("urgent") if trade else None
     if urgent:
         return NextStep(f"공동구매: {urgent['text']}", f"{urgent['title']} · {urgent['why']}", "공동구매 열기", "/mall/ai_group")
@@ -151,19 +158,21 @@ def own_shops() -> int:
     return sum(1 for store in list_stores() if not is_reference(store))
 
 
-class HubScreens(DesignScreens, MakeScreens, WorkshopScreens, BrokerScreens, TradeScreens, EasyScreens):
+class HubScreens(MoneyScreens, PromoScreens, CollectScreens, DesignScreens, MakeScreens, WorkshopScreens, BrokerScreens, TradeScreens, EasyScreens):
     # ---- menu ---------------------------------------------------------------------------------
 
     def menu(self, path: str, mall_key: str = "") -> None:
         ui = self.ui
-        current = mall_key or (DEFAULT_CHANNEL if path in {"/design", "/shops", "/spark"} else "")
+        current = mall_key or (DEFAULT_CHANNEL if path in {"/design", "/shops", "/spark", "/identity"} else "")
         self._menu_link("/", "상점가", path == "/", icon="storefront")
         ui.label("쇼핑몰").classes("ss-help px-3 pt-4 pb-1")
         for mall in list_malls():
             self._menu_link(mall_path(mall["key"]), mall["label"], mall["key"] == current, color=mall["color"])
         ui.label("함께 쓰는 도구").classes("ss-help px-3 pt-4 pb-1")
         self._menu_link("/orders", "주문함", path == "/orders", icon="local_shipping")
-        self._menu_link("/goods", "내 상품", path == "/goods", icon="sell")
+        self._menu_link("/goods", "내 상품", path in {"/goods", "/collect"}, icon="sell")
+        self._menu_link("/promo", "홍보와 손님", path == "/promo", icon="campaign")
+        self._menu_link("/money", "정산과 세금", path == "/money", icon="payments")
         self._menu_link("/tools", "작업 도구", path == "/tools", icon="handyman")
         self._menu_link("/products", "모은 상품 (아마존)", path == "/products", icon="inventory_2")
         self._menu_link("/setup", "처음 설정", path == "/setup", icon="settings")
@@ -181,7 +190,7 @@ class HubScreens(DesignScreens, MakeScreens, WorkshopScreens, BrokerScreens, Tra
 
     def home(self) -> None:
         def snapshot():
-            return self.autopilot.latest(), self._setup_state(), list_malls(), own_shops(), {**trade_store.summary(), "broker": broker.glance()}
+            return self.autopilot.latest(), self._setup_state(), list_malls(), own_shops(), {**trade_store.summary(), "broker": broker.glance(), "questions": customers.waiting(), "boost": abroad.boost_due()}
 
         def draw(state, refresh):
             run, setup, malls, shops, trade = state

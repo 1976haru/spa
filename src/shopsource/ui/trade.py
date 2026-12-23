@@ -12,7 +12,7 @@ from ..channels import API, BROKER, CONSIGN, GROUP, SHEET, list_malls
 from ..paths import EXPORT_DIR
 from ..pricing import channel_scope, get_policy
 from ..security import redact_text
-from ..trade import groupbuy, http, sheets, shopee, store
+from ..trade import abroad, groupbuy, http, orderdesk, sheets, shopee, store
 from ..trade.course import KIND_OF
 from ..trade.guides import GUIDES, rows
 from ..trade.http import NeedsInput
@@ -43,6 +43,18 @@ async def uploaded(event) -> tuple[bytes, str]:
     file = getattr(event, "file", None)
     data = (file or event.content).read()
     return (await data if inspect.isawaitable(data) else data), (file.name if file else event.name)
+
+
+def register_print(app) -> None:
+    """Pages made for printing; only files this program wrote into the orders folder, only on this computer."""
+    from fastapi.responses import HTMLResponse
+
+    @app.get("/print/{name}")
+    def page(name: str):
+        path = EXPORT_DIR / "orders" / name
+        if path.name != name or path.suffix != ".html" or not path.is_file():
+            return HTMLResponse("<p>이 종이를 찾지 못했습니다. 주문함에서 다시 만들어 주세요.</p>", status_code=404)
+        return HTMLResponse(path.read_text(encoding="utf-8"), headers={"Cache-Control": "no-store"})
 
 
 class TradeScreens:
@@ -117,6 +129,8 @@ class TradeScreens:
         with ui.card().classes("w-full p-6 gap-4"):
             ui.label("상품 넣기").classes("ss-card-title")
             ui.label("처음이라면 순서대로 하나 만들어 보세요. 고르기부터 상세페이지까지 이어집니다.")
+            if kind is None:
+                ui.button("도매꾹·1688에서 찾아 가져오기", on_click=lambda: ui.navigate.to("/collect"), icon="travel_explore").props("color=primary unelevated").classes("self-start")
             with ui.row().classes("gap-2 flex-wrap"):
                 for mall in list_malls():
                     if mall["desk"] and mall["desk"] != BROKER and (kind is None or KIND_OF.get(mall["key"]) == kind):
@@ -169,7 +183,8 @@ class TradeScreens:
             table = ui.table(columns=columns, rows=[], row_key="id", pagination=15, selection="multiple" if channel else None).classes("w-full").props(
                 'flat wrap-cells rows-per-page-label="한 번에 보기"')
             table.bind_filter_from(search, "value")
-            table.add_slot("body-cell-edit", '<q-td :props="props"><q-btn outline no-wrap label="고치기" @click="() => $parent.$emit(\'edit\', props.row.id)" /></q-td>')
+            table.add_slot("body-cell-edit", '<q-td :props="props"><q-btn outline no-wrap label="고치기" @click="() => $parent.$emit(\'edit\', props.row.id)" /> <q-btn flat no-wrap label="그림" @click="() => $parent.$emit(\'picture\', props.row.id)" /></q-td>')
+            table.on("picture", lambda event: self._picture_dialog(event.args))
             table.on("edit", lambda event: self._goods_dialog(event.args, kind, channel))
 
             def draw():
@@ -186,7 +201,7 @@ class TradeScreens:
                     else:
                         state = ", ".join(SCOPE_KO.get(key, key) for key, row in mine.items() if row["remote_id"]) or "아직 안 올림"
                         todo = stops[0] if stops else "준비됨"
-                    rows.append({"id": goods["goods_id"], "name": goods["name"], "cost": won(goods["cost"] + goods["ship_cost"]), "price": self._shopee_prices(goods) if channel == "shopee" else won(price),
+                    rows.append({"id": goods["goods_id"], "name": goods["name"], "cost": won(goods["cost"] + goods["ship_cost"]), "price": self._shopee_prices(goods) if channel == "shopee" else self._yen_price(goods) if channel == abroad.QOO10 else won(price),
                                  "stock": f"{goods['stock']}개" + (" (모자람)" if goods["stock"] < 0 else ""), "state": state, "todo": todo})
                 table.rows = rows
                 table.update()
@@ -202,9 +217,17 @@ class TradeScreens:
             elif channel == "shopee":
                 with bar:
                     self._shopee_buttons(table)
+            elif channel == abroad.QOO10:
+                with bar:
+                    self._japan_buttons(table)
             elif channel:
                 with bar:
                     self._sheet_buttons(channel, table)
+
+    @staticmethod
+    def _yen_price(goods: dict) -> str:
+        price = abroad.yen(goods) if abroad.japan_settings()["shipping"] else None
+        return f"{price:,}엔" if price else "환율, 배송비, 가격 규칙 필요"
 
     @staticmethod
     def _shopee_prices(goods: dict) -> str:
@@ -280,9 +303,10 @@ class TradeScreens:
                         category.set_options(dict(list(found.items())[:200]), value=next(iter(found)))
 
                     ui.button("찾기", on_click=find, icon="search").props("outline")
-            with ui.expansion("쇼피 정보", icon="public", value=channel == "shopee").classes("w-full"):
+            with ui.expansion("해외 판매 정보 (쇼피, 큐텐)", icon="public", value=channel in ("shopee", abroad.QOO10)).classes("w-full"):
                 with ui.row().classes("w-full gap-4 flex-wrap"):
-                    more["name_en"] = ui.input("영어 상품 이름", value=extra.get("name_en") or "").classes("w-80")
+                    more["name_en"] = ui.input("영어 상품 이름 (쇼피)", value=extra.get("name_en") or "").classes("w-80")
+                    more["name_ja"] = ui.input("일본어 상품 이름 (큐텐)", value=extra.get("name_ja") or "").classes("w-80")
                     more["weight_kg"] = ui.number("포장한 무게 (kg)", value=extra.get("weight_kg"), min=0, step=0.1).classes("w-40")
             checks = ui.column().classes("w-full gap-1")
 
@@ -635,6 +659,9 @@ class TradeScreens:
                 ui.label("한국 판매자가 쇼피와 자동으로 연결할 수 있는 조건을 아직 확인하지 못했습니다. 그래서 지금은 나라별 가격까지 계산한 상품표를 만들어 드립니다.")
                 ui.label("쇼피 셀러센터에서 대량등록 양식을 받아 이 표의 내용을 옮겨 붙이세요. 주문은 셀러센터에서 받은 주문 파일을 아래에 넣으면 됩니다.").classes("ss-help")
             self._country_card()
+            self._boost_card()
+        elif key == abroad.QOO10:
+            self._japan_card()
         self._spot("goods")
         self._goods_table(key, None)
         with ui.card().classes("w-full p-6 gap-3"):
@@ -643,15 +670,19 @@ class TradeScreens:
             self._order_upload(key)
         self._spot("price")
         self._price_card("KRW", f"{mall['label']} 가격 정하기", "공급가를 넣어 보고 얼마가 남는지 확인하세요. "
-                         + ("쇼피에서는 여기의 남길 이익, 최소 이익, 환불 대비만 쓰고 수수료는 위의 나라별 값을 씁니다." if key == "shopee"
+                         + ("쇼피에서는 여기의 남길 이익, 최소 이익, 환불 대비만 쓰고 수수료는 위의 나라별 값을 씁니다." if key == "shopee" else "큐텐에서는 여기의 남길 이익, 최소 이익, 환불 대비만 쓰고 수수료는 위의 값을 씁니다." if key == abroad.QOO10
                             else "수수료는 임시값이니 실제 수수료를 알면 고쳐서 저장하세요."), scope=channel_scope(key))
 
     def _order_upload(self, channel: str) -> None:
-        ui = self.ui
+        ui, shop = self.ui, None
+        if channel == "shopee":
+            shop = ui.select({code: row[0] for code, row in shopee.COUNTRIES.items()}, value="SG", label="어느 나라 샵의 주문인가요?").classes("w-56")
 
         async def read(event):
             data, name = await uploaded(event)
             rows = await self._call(sheets.read_orders, data, name)
+            if rows is not None and channel in ("shopee", abroad.QOO10):
+                rows = await self._call(abroad.foreign_orders, rows, channel, shop.value if shop else "")
             if rows is None:
                 return
             result = await self._call(store.save_orders, channel, rows)
@@ -1017,7 +1048,9 @@ class TradeScreens:
                 unknown = [order for order in everything if order["goods_id"] is None]
                 if unknown:
                     self._unknown(unknown, names, draw)
-                self._order_table(everything, names, draw)
+                self._trouble(names)
+                self._order_table(names, draw)
+                self._order_rules(names, draw)
 
         draw()
 
@@ -1105,11 +1138,12 @@ class TradeScreens:
         ui = self.ui
         with ui.dialog() as dialog, ui.card().classes("w-[560px] max-w-[95vw] gap-3 rounded-2xl p-6"):
             ui.label("송장 넣기").classes("ss-card-title")
-            ui.label("공급처가 택배사와 송장번호를 채워 돌려준 주문서를 넣으세요. 한 건씩 넣으려면 아래 표에서 [열기]를 누르면 됩니다.").classes("ss-help")
+            ui.label("공급처가 채워 돌려준 주문서나, 택배사 프로그램에서 받은 송장 목록을 넣으세요. 주문번호나 받는 분과 전화번호로 짝을 찾아 줍니다. 한 건씩 넣으려면 주문표에서 [열기]를 누르면 됩니다.").classes("ss-help")
+            courier = ui.select({"": "파일에 적혀 있음", **sheets.COURIERS}, value="", label="파일에 택배사가 없으면").classes("w-56")
 
             async def read(event):
                 data, name = await uploaded(event)
-                result = await self._call(self.trade.read_invoice_file, data, name)
+                result = await self._call(self.trade.read_invoice_file, data, name, courier.value)
                 if result:
                     dialog.close()
                     draw()
@@ -1160,44 +1194,180 @@ class TradeScreens:
         ui, goods = self.ui, {item["goods_id"]: item["name"] for item in store.list_goods()}
         with ui.card().classes("w-full p-6 gap-3"):
             ui.label("어떤 상품인지 골라 주세요").classes("ss-card-title")
-            ui.label("이 프로그램 밖에서 올린 상품의 주문입니다. 상품을 골라야 주문서와 재고에 들어갑니다.").classes("ss-help")
-            for order in orders[:30]:
+            ui.label("이 프로그램 밖에서 올린 상품의 주문입니다. 한 번만 고르면 기억해 두고, 같은 이름의 주문은 다음부터 자동으로 맞춥니다. "
+                     "‘2개 세트’처럼 한 번 주문에 여러 개가 들어가면 개수도 바꿔 주세요.").classes("ss-help")
+            same: dict[tuple, list[dict]] = {}
+            for order in orders:
+                same.setdefault((order["channel"], order["product_name"], order["option_name"]), []).append(order)
+            for (channel, product, option), rows in list(same.items())[:30]:
                 with ui.row().classes("w-full items-center gap-3 flex-wrap"):
-                    ui.label(f"{names.get(order['channel'], order['channel'])} · {order['product_name']} {order['option_name']} · {order['quantity']}개").classes("grow")
+                    ui.label(f"{names.get(channel, channel)} · {product} {option} · 주문 {len(rows)}건").classes("grow").style("flex-basis:260px")
+                    chosen = ui.select(goods, label="내 상품", with_input=True).classes("w-64")
+                    units = ui.number("한 번에 몇 개", value=1, min=1, max=1000, format="%d").classes("w-28")
 
-                    async def pick(event, order_id=order["order_id"]):
-                        if event.value:
-                            await self._call(store.assign_goods, order_id, event.value)
+                    async def pick(_=None, order_id=rows[0]["order_id"], chosen=chosen, units=units):
+                        if not chosen.value:
+                            ui.notify("내 상품을 먼저 골라 주세요.", type="warning")
+                            return
+                        done = await self._call(store.assign_goods, order_id, chosen.value, units=int(units.value or 1))
+                        if done:
+                            self._report(f"주문 {done}건을 맞췄습니다. 다음부터는 자동으로 맞춥니다.", [])
                             draw()
 
-                    ui.select(goods, label="내 상품", with_input=True, on_change=pick).classes("w-64")
+                    ui.button("맞추기", on_click=pick).props("color=primary unelevated")
 
-    def _order_table(self, orders: list[dict], names: dict, draw) -> None:
+    def _trouble(self, names: dict) -> None:
+        """Orders that will not go through by themselves."""
+        found = orderdesk.exceptions()
+        if not found:
+            return
+        ui, kinds = self.ui, {}
+        for row in found:
+            kinds[row["kind"]] = kinds.get(row["kind"], 0) + 1
+
+        async def save():
+            path = await self._call(orderdesk.exception_table, found, names)
+            if path:
+                ui.download(path)
+
+        with ui.expansion(f"그냥 두면 막히는 주문 {len({row['order_id'] for row in found})}건: " + ", ".join(f"{kind} {count}" for kind, count in kinds.items()), icon="report").classes("w-full bg-white rounded-xl").props('header-class="text-weight-bold"'):
+            with ui.column().classes("w-full gap-2 p-3"):
+                for row in found[:60]:
+                    with ui.column().classes("w-full gap-0 border-b border-slate-200 pb-2"):
+                        ui.label(f"{row['kind']} · {names.get(row['channel'], row['channel'])} · {row['who'] or row['order_no']} · {row['product']}").classes("font-semibold")
+                        ui.label(row["what"])
+                ui.button("엑셀로 받기", on_click=save, icon="download").props("outline").classes("self-start")
+
+    def _order_table(self, names: dict, draw) -> None:
+        """Every order the program knows: by state, mall, shop and words, to download or to print."""
         ui = self.ui
-        by_id = {order["order_id"]: order for order in orders}
-        rows = [{"id": order["order_id"], "mall": names.get(order["channel"], order["channel"]), "status": store.STATUS_KO[order["status"]],
-                 "product": f"{order['goods_name'] or order['product_name']} {order['option_name']}".strip(), "quantity": order["quantity"],
-                 "receiver": order["receiver"], "invoice": f"{sheets.COURIERS.get(order['courier'], '')} {order['invoice']}".strip(),
-                 } for order in orders]
+        view = getattr(self, "_order_view", {"view": "open", "channel": "", "shop": "", "words": ""})
+        self._order_view = view
         columns = [{"name": key, "label": label, "field": key, "align": "left", "sortable": True} for key, label in (
-            ("mall", "쇼핑몰"), ("status", "상태"), ("product", "상품"), ("quantity", "수량"), ("receiver", "받는 분"), ("invoice", "송장"))]
+            ("day", "주문일"), ("mall", "쇼핑몰"), ("status", "상태"), ("product", "상품"), ("quantity", "수량"), ("receiver", "받는 분"), ("printed", "출력"), ("invoice", "송장"))]
         with ui.card().classes("w-full p-6 gap-3"):
-            with ui.row().classes("w-full items-center justify-between"):
-                ui.label(f"처리할 주문 {len(rows)}건").classes("ss-card-title")
-                search = ui.input(placeholder="이름이나 상품으로 찾기").props("outlined dense clearable")
-            if not rows:
-                ui.label("처리할 주문이 없습니다.")
-                return
-            table = ui.table(columns=columns, rows=rows, row_key="id", pagination=15).classes("w-full").props('flat wrap-cells rows-per-page-label="한 번에 보기"')
-            table.bind_filter_from(search, "value")
+            heading = ui.label("").classes("ss-card-title")
+            ui.toggle({key: label for key, (label, _) in orderdesk.VIEWS.items()}, value=view["view"], on_change=lambda event: change(view=event.value)).props("unelevated no-caps toggle-color=primary").classes("flex-wrap")
+            with ui.row().classes("w-full items-end gap-3 flex-wrap"):
+                used = {order["channel"] for order in store.list_orders(tuple(store.STATUS_KO))}
+                ui.select({"": "모든 쇼핑몰", **{key: names.get(key, key) for key in sorted(used)}}, value=view["channel"] if view["channel"] in used else "", label="쇼핑몰", on_change=lambda event: change(channel=event.value)).classes("w-44")
+                places = orderdesk.shops()
+                if places:
+                    ui.select({"": "모든 샵", **{name: name for name in places}}, value=view["shop"] if view["shop"] in places else "", label="나라·샵", on_change=lambda event: change(shop=event.value)).classes("w-36")
+                ui.input("찾기", placeholder="이름, 상품, 주문번호, 송장", value=view["words"], on_change=lambda event: change(words=event.value or "")).props("clearable debounce=300").classes("w-64")
+            table = ui.table(columns=columns, rows=[], row_key="id", pagination=15, selection="multiple").classes("w-full").props('flat wrap-cells rows-per-page-label="한 번에 보기"')
             table.add_slot("body-cell-invoice", '<q-td :props="props">{{ props.value }} <q-btn outline no-wrap label="열기" @click="() => $parent.$emit(\'invoice\', props.row.id)" /></q-td>')
-            table.on("invoice", lambda event: self._one_order(by_id[event.args], draw))
+            table.on("invoice", lambda event: self._one_order(self._orders_now[event.args], draw))
+            with ui.row().classes("gap-3 flex-wrap"):
+                ui.button("포장지 인쇄", on_click=lambda: self._print(chosen(), names, "slip", change), icon="print").props("color=primary unelevated")
+                ui.button("해외 인보이스", on_click=lambda: self._print(chosen(), names, "invoice", change), icon="description").props("outline")
+                ui.button("주문 엑셀 받기", on_click=lambda: self._save_orders(orderdesk.export, chosen(), names), icon="download").props("outline")
+                ui.button("택배 접수표 받기", on_click=lambda: self._save_orders(orderdesk.courier_table, chosen()), icon="local_shipping").props("outline")
+            ui.label("아무것도 고르지 않으면 지금 보이는 주문 모두에 적용합니다. 손님 정보가 든 파일은 다른 사람에게 보내지 마세요.").classes("ss-help")
+
+        def chosen() -> list[dict]:
+            return [self._orders_now[row["id"]] for row in table.selected if row["id"] in self._orders_now] or list(self._orders_now.values())
+
+        def change(**values) -> None:
+            view.update(values)
+            rows = orderdesk.find(view["view"], view["channel"], view["words"], view["shop"])
+            self._orders_now = {row["order_id"]: row for row in rows}
+            table.selected.clear()
+            table.rows = [{"id": row["order_id"], "day": f"{orderdesk.order_day(row):%m-%d}", "mall": f"{names.get(row['channel'], row['channel'])} {row['shop']}".strip(), "status": store.STATUS_KO[row["status"]],
+                           "product": f"{row['goods_name'] or row['product_name']} {row['option_name']}".strip(), "quantity": row["quantity"], "receiver": row["receiver"], "printed": "출력함" if row["printed_at"] else "",
+                           "invoice": f"{sheets.COURIERS.get(row['courier'], '')} {row['invoice']}".strip()} for row in rows]
+            table.update()
+            heading.set_text(f"{orderdesk.VIEWS[view['view']][0]} {len(rows)}건")
+
+        change()
+
+    async def _save_orders(self, make, *args) -> None:
+        path = await self._call(make, *args)
+        if path:
+            self.ui.download(path)
+
+    def _print(self, rows: list[dict], names: dict, what: str, again) -> None:
+        ui = self.ui
+        rows = [row for row in rows if row["status"] in (store.NEW, store.CONFIRMED, store.REQUESTED, store.SHIPPED)]
+        if not rows:
+            ui.notify("인쇄할 주문이 없습니다.", type="warning")
+            return
+        try:
+            page = orderdesk.slips(rows, names, self.trade.licences()) if what == "slip" else orderdesk.commercial_invoices(rows, self.trade.licences())
+        except ValueError as exc:
+            self._error(exc)
+            return
+        path = orderdesk.save_page(page, "포장지" if what == "slip" else "인보이스")
+        printed = sum(1 for row in rows if row["printed_at"])
+        dialog, card = self._window_dialog("인쇄할 종이가 준비됐습니다", 560)
+        with card:
+            ui.label(f"주문 {len(rows)}건입니다." + (f" 이 가운데 {printed}건은 전에 출력했습니다. 두 번 보내지 않게 확인하세요." if printed and what == "slip" else ""))
+            ui.link("새 창에서 열기", f"/print/{path.name}", new_tab=True).classes("text-lg font-bold")
+            ui.label("새 창에서 [인쇄하기]를 누르세요. 끝나면 아래를 눌러 표시해 두면 다시 뽑는 실수를 막습니다.").classes("ss-help")
+
+            async def done():
+                await self._call(store.mark_printed, [row["order_id"] for row in rows])
+                dialog.close()
+                again()
+
+            with ui.row().classes("w-full justify-end gap-3"):
+                ui.button("닫기", on_click=dialog.close).props("flat")
+                if what == "slip":
+                    ui.button("출력했어요", on_click=done, icon="done").props("color=primary unelevated")
+
+    def _order_rules(self, names: dict, draw) -> None:
+        """What runs by itself, switched on by the operator, and the matches it has learned."""
+        ui, rules, told = self.ui, orderdesk.auto_rules(), store.cache_get("orders:auto_result", {})
+        with ui.expansion("자동으로 처리하기", icon="autorenew").classes("w-full bg-white rounded-xl").props('header-class="text-weight-bold"'):
+            with ui.column().classes("w-full gap-3 p-3"):
+                if told:
+                    ui.label(f"마지막 자동 처리: {told['when']} · {told['text']}").classes("bg-blue-50 rounded-xl p-3 w-full")
+                    if told.get("folder"):
+                        ui.button("만든 주문서 폴더 열기", on_click=lambda: self._open_folder(told["folder"]), icon="folder_open").props("outline").classes("self-start")
+                switch = ui.switch("날마다 한 번, 문제없는 새 주문을 확인하고 공급처 주문서까지 만들기", value=rules["auto_confirm"])
+                with ui.row().classes("gap-4 flex-wrap"):
+                    hour = ui.number("몇 시에 (0~23)", value=rules["auto_hour"], min=0, max=23, format="%d").classes("w-36")
+                    most = ui.number("이 금액보다 큰 주문은 직접 보기 (원)", value=rules["auto_most"], min=1, step=10000, format="%d").classes("w-72")
+                ui.label("모르는 상품, 재고가 모자란 상품, 손해 보는 주문, 취소 요청이 있는 주문은 건드리지 않습니다. 프로그램이 켜져 있어야 하고, 공급처에 보내는 일은 직접 하셔야 합니다.").classes("ss-help")
+
+                async def save():
+                    try:
+                        values = orderdesk.check_rules(switch.value, hour.value, most.value)
+                    except ValueError as exc:
+                        self._error(exc)
+                        return
+                    if not values["auto_confirm"]:
+                        self.trade.save_settings("seller", values)
+                        ui.notify("저장했습니다. 자동 확인은 꺼져 있습니다.", type="positive")
+                        return
+
+                    async def go():
+                        self.trade.save_settings("seller", values)
+                        ui.notify(f"저장했습니다. 날마다 {values['auto_hour']}시쯤 처리합니다.", type="positive")
+
+                    self._ask("자동 확인을 켤까요?", [f"날마다 {values['auto_hour']}시가 지나면 문제없는 새 주문을 쇼핑몰에 ‘곧 보내겠다’고 알립니다.", "공급처 주문서 엑셀을 만들어 둡니다."], "켜기", go, warn="확인한 주문은 꼭 보내야 합니다. 공급처 재고를 날마다 맞춰 두세요.")
+
+                ui.button("저장", on_click=save, icon="save").props("color=primary unelevated").classes("self-start")
+                matches = store.list_matches()
+                if matches:
+                    ui.label(f"기억해 둔 상품 짝 {len(matches)}개").classes("font-bold pt-2")
+                    for row in matches[:50]:
+                        with ui.row().classes("w-full items-center gap-3 border-b border-slate-200 py-1"):
+                            ui.label(f"{names.get(row['channel'], row['channel'])} · {row['product_name']} {row['option_name']}").classes("grow")
+                            ui.label(f"{row['goods_name']} {row['units']}개")
+
+                            async def forget(_=None, row=row):
+                                await self._call(store.forget_match, row["channel"], row["product_name"], row["option_name"])
+                                draw()
+
+                            ui.button("잊기", on_click=forget).props("flat dense")
 
     def _one_order(self, order: dict, draw) -> None:
         ui = self.ui
         with ui.dialog() as dialog, ui.card().classes("w-[460px] max-w-[95vw] gap-3 rounded-2xl p-6"):
             ui.label(f"{order['receiver'] or order['order_no']}님 주문").classes("ss-card-title")
-            ui.label(f"{order['goods_name'] or order['product_name']} {order['option_name']} · {order['quantity']}개")
+            ui.label(f"{order['goods_name'] or order['product_name']} {order['option_name']} · {order['quantity']}개" + (f" (보낼 것 {order['quantity'] * order['units']}개)" if order["units"] > 1 else ""))
+            ui.label(f"{store.STATUS_KO[order['status']]} · {orderdesk.money(order)} · 주문번호 {order['order_no']}").classes("ss-help")
             if order["request_note"]:
                 ui.label(f"배송 메시지: {order['request_note']}")
             can = order["status"] in (store.CONFIRMED, store.REQUESTED)
@@ -1205,7 +1375,9 @@ class TradeScreens:
             if can:
                 courier = ui.select(sheets.COURIERS, value=order["courier"] or "CJGLS", label="택배사").classes("w-full")
                 number = ui.input("송장번호", value=order["invoice"]).classes("w-full")
-            else:
+            elif order["invoice"]:
+                ui.label(f"송장 {sheets.COURIERS.get(order['courier'], '')} {order['invoice']}")
+            elif order["status"] in store.OPEN:
                 ui.label("주문을 확인한 뒤에 송장번호를 넣을 수 있습니다.").classes("ss-help")
 
             async def save():
@@ -1229,7 +1401,8 @@ class TradeScreens:
                           "환불할 사람 목록에 올라갑니다. 돈은 직접 돌려주셔야 합니다." if paid_back else "쇼핑몰의 취소 처리는 그 쇼핑몰에서 따로 해야 합니다."], "취소로 정리", go)
 
             with ui.row().classes("w-full justify-end"):
-                if order["channel"] not in CONNECTORS:
+                ui.button("손님 답변 만들기", on_click=lambda: ui.navigate.to(f"/promo?part=ask&order={order['order_id']}"), icon="support_agent").props("flat")
+                if order["channel"] not in CONNECTORS and order["status"] in store.OPEN:
                     ui.button("취소로 정리", on_click=cancel).props("flat color=negative")
                 ui.button("닫기", on_click=dialog.close).props("flat")
                 if can:

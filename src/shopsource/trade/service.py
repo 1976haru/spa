@@ -9,7 +9,7 @@ from pathlib import Path
 
 from ..paths import EXPORT_DIR
 from ..security import redact_text
-from . import http, store
+from . import http, orderdesk, store
 from .coupang import Coupang
 from .http import MallError
 from .rules import blocked, goods_findings
@@ -259,22 +259,16 @@ class Trade:
                 store.set_status([row["order_id"] for row in rows], REQUESTED, self.db)
             return {"files": files, "folder": folder if files else None, "orders": len(orders), "unknown": len(unknown)}
 
-    def read_invoice_file(self, data: bytes, filename: str) -> dict:
-        orders = {order["order_id"]: order for order in store.list_orders((CONFIRMED, REQUESTED), db=self.db)}
-        done, problems = 0, []
-        for row in read_invoices(data, filename):
-            if not row["invoice"]:
-                continue
-            match = re.fullmatch(r"A(\d+)", row["key"].strip(), re.I)
-            order = orders.get(int(match[1])) if match else None
-            if order is None:
-                problems.append(f"{row['key'][:20]}: 보낼 주문 중에 없습니다.")
-                continue
+    def read_invoice_file(self, data: bytes, filename: str, courier: str = "") -> dict:
+        """The supplier's filled sheet, or a courier's own list.  ``courier`` is used where the file names none."""
+        pairs, problems = orderdesk.match_invoices(read_invoices(data, filename), courier, self.db)
+        done = 0
+        for order, code, number in pairs:
             try:
-                store.set_invoice(order["order_id"], row["courier"], row["invoice"], self.db)
+                store.set_invoice(order["order_id"], code, number, self.db)
                 done += 1
             except ValueError as exc:
-                problems.append(f"{row['key'][:20]}: {exc}")
+                problems.append(f"{order['receiver'] or order['order_no']}: {exc}")
         return {"done": done, "problems": problems}
 
     def ship(self, order_ids: list[int] | None = None) -> dict:
@@ -319,7 +313,11 @@ class Trade:
     # ---- background ---------------------------------------------------------------------------------------
 
     def auto_round(self) -> None:
-        """Every connected mall gets its orders read and its stock corrected.  Nothing is sold, sent or confirmed."""
+        """Every connected mall gets its orders read and its stock corrected.
+
+        Orders are confirmed only when the operator switched that on, and only the ones without any doubt.
+        """
+        self._auto_confirm()
         if not self.settings("seller").get("auto"):
             return
         for channel in CONNECTORS:
@@ -334,6 +332,22 @@ class Trade:
                 # A refused key or address will be refused again: wait for the operator instead of knocking.
                 refused = isinstance(exc, MallError) and (exc.status in (401, 403, 429) or exc.code.startswith("GW."))
                 self.save_settings(channel, {"stopped": message if refused else "", "last": f"{datetime.now():%m월 %d일 %H:%M} · {message}"})
+
+
+    def _auto_confirm(self) -> None:
+        if not orderdesk.due(self.db):
+            return
+        store.cache_set("orders:auto_day", str(date.today()), self.db)
+        rules = orderdesk.auto_rules(self.db)
+        try:
+            chosen = [order["order_id"] for order in orderdesk.safe_to_confirm(self.db, rules["auto_most"])]
+            confirmed = self.confirm(chosen) if chosen else {"done": 0, "problems": []}
+            made = self.supplier_sheets(chosen) if confirmed["done"] else {"files": [], "folder": None}
+            text = f"{confirmed['done']}건을 확인하고 공급처 주문서 {len(made['files'])}개를 만들었습니다." + (f" 확인하지 못한 주문 {len(confirmed['problems'])}건." if confirmed["problems"] else "")
+            folder = str(made["folder"] or "")
+        except Exception as exc:  # noqa: BLE001 - told on the order screen
+            text, folder = redact_text(exc, limit=200), ""
+        store.cache_set("orders:auto_result", {"when": f"{datetime.now():%m월 %d일 %H:%M}", "text": text, "folder": folder}, self.db)
 
 
 class TradeLoop:

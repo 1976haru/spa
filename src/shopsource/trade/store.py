@@ -6,6 +6,7 @@ Korean suppliers.  Customer names and addresses live only in this local database
 from __future__ import annotations
 
 import json
+import sqlite3
 
 from ..db import connect, init_db, utc_now
 from ..pricing import channel_scope, compute_price, get_policy
@@ -102,12 +103,30 @@ CREATE TABLE IF NOT EXISTS trade_cache (
     value_json TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS trade_matches (
+    channel TEXT NOT NULL,
+    product_name TEXT NOT NULL,
+    option_name TEXT NOT NULL DEFAULT '',
+    goods_id INTEGER NOT NULL REFERENCES trade_goods(goods_id),
+    units INTEGER NOT NULL DEFAULT 1,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY(channel,product_name,option_name)
+);
+"""
+
+# Columns that came later.  Databases made before them get them added; nothing is rebuilt.
+ORDER_COLUMNS = {"printed_at": "TEXT", "shipped_at": "TEXT", "shop": "TEXT NOT NULL DEFAULT ''", "currency": "TEXT NOT NULL DEFAULT 'KRW'",
+                 "foreign_amount": "REAL NOT NULL DEFAULT 0", "rate": "REAL NOT NULL DEFAULT 0", "units": "INTEGER NOT NULL DEFAULT 1"}
+AFTER = """
+CREATE TRIGGER IF NOT EXISTS trade_orders_sent AFTER UPDATE OF status ON trade_orders WHEN NEW.status='SHIPPED' AND OLD.status<>'SHIPPED'
+BEGIN UPDATE trade_orders SET shipped_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE order_id=NEW.order_id; END;
 """
 
 # Details that only some products need are kept together in ``extra_json``.
 EXTRA_FIELDS = ("origin", "maker", "capacity", "expiry", "storage", "ingredients", "food_kind", "report_no", "review_no",
                 "imported", "gmo", "tax_free", "fresh", "name_en", "weight_kg", "keywords", "unit_price", "claims_checked",
-                "cosmetic_seller", "functional", "coupang_attributes", "smartstore_category", "smartstore_category_name", "detail_images")
+                "cosmetic_seller", "functional", "coupang_attributes", "smartstore_category", "smartstore_category_name", "detail_images",
+                "name_ja", "min_price", "source_url")
 SUPPLIER_FIELDS = ("cost", "ship_cost", "stock")          # refreshed when a supplier file is read again
 MAX_TEXT = 20000
 
@@ -123,6 +142,15 @@ def install(db=None) -> None:
     init_db(db)
     with connect(db) as con:
         con.executescript(SCHEMA)
+        there = {row["name"] for row in con.execute("PRAGMA table_info(trade_orders)")}
+        for name, kind in ORDER_COLUMNS.items():
+            if name not in there:
+                try:
+                    con.execute(f"ALTER TABLE trade_orders ADD COLUMN {name} {kind}")
+                except sqlite3.OperationalError as exc:  # another screen added it a moment ago
+                    if "duplicate column" not in str(exc):
+                        raise
+        con.executescript(AFTER)
 
 
 def won(value, label: str = "금액") -> int:
@@ -300,7 +328,7 @@ def _settle_stock(con, order_id: int) -> None:
     order = con.execute("SELECT * FROM trade_orders WHERE order_id=?", (order_id,)).fetchone()
     if order["goods_id"] is None:
         return
-    wanted = 0 if order["status"] in (CANCELLED, REFUND) else order["quantity"]
+    wanted = 0 if order["status"] in (CANCELLED, REFUND) else order["quantity"] * order["units"]  # one order of a "2개 세트" takes two
     if wanted != order["stock_taken"]:
         con.execute("UPDATE trade_goods SET stock=stock-?,updated_at=? WHERE goods_id=?",
                     (wanted - order["stock_taken"], utc_now(), order["goods_id"]))
@@ -328,16 +356,25 @@ def _merge_status(old, new: dict) -> tuple[str, str]:
     return (CONFIRMED if before == CONFIRMED else now), ""
 
 
-def _match_goods(con, channel: str, order: dict) -> int | None:
+def _same(text) -> str:
+    return " ".join(str(text or "").split()).casefold()
+
+
+def _match_goods(con, channel: str, order: dict) -> tuple[int | None, int]:
+    """The product an order is about and how many of it one ordered piece holds."""
+    known = con.execute("SELECT goods_id,units FROM trade_matches WHERE channel=? AND product_name=? AND option_name=?",
+                        (channel, _same(order.get("product_name")), _same(order.get("option_name")))).fetchone()
     code = str(order.get("seller_code") or "")
     if code.startswith(CODE_PREFIX) and code[len(CODE_PREFIX):].isdigit():
         row = con.execute("SELECT goods_id FROM trade_goods WHERE goods_id=?", (int(code[len(CODE_PREFIX):]),)).fetchone()
         if row:
-            return row["goods_id"]
+            return row["goods_id"], known["units"] if known and known["goods_id"] == row["goods_id"] else 1
     item = str(order.get("item_id") or "")
     row = con.execute("SELECT goods_id FROM trade_listings WHERE channel=? AND ?<>'' AND (item_id=? OR remote_id=?)",
                       (channel, item, item, item)).fetchone()
-    return row["goods_id"] if row else None
+    if row:
+        return row["goods_id"], known["units"] if known and known["goods_id"] == row["goods_id"] else 1
+    return (known["goods_id"], known["units"]) if known else (None, 1)
 
 
 def save_orders(channel: str, orders: list[dict], db=None) -> dict:
@@ -353,11 +390,13 @@ def save_orders(channel: str, orders: list[dict], db=None) -> dict:
             if old is None:
                 if order["status"] not in (WAIT_PAY, NEW, CONFIRMED, HOLD):
                     continue  # finished before this program knew the mall
-                goods_id = order.get("goods_id") or _match_goods(con, channel, order)
+                goods_id, units = (order["goods_id"], 1) if order.get("goods_id") else _match_goods(con, channel, order)
                 order_id = con.execute(f"""INSERT INTO trade_orders(channel,line_id,group_id,goods_id,quantity,amount,status,alert,
-                    {','.join(ORDER_TEXT)},created_at,updated_at) VALUES({','.join('?' * (10 + len(ORDER_TEXT)))})""",
+                    shop,currency,foreign_amount,rate,units,{','.join(ORDER_TEXT)},created_at,updated_at) VALUES({','.join('?' * (15 + len(ORDER_TEXT)))})""",
                     (channel, str(order["line_id"]), order.get("group_id"), goods_id, int(order.get("quantity") or 1),
-                     int(order.get("amount") or 0), order["status"], order.get("alert") or "", *text.values(), now, now)).lastrowid
+                     int(order.get("amount") or 0), order["status"], order.get("alert") or "",
+                     str(order.get("shop") or "")[:60], str(order.get("currency") or "KRW"), float(order.get("foreign_amount") or 0), float(order.get("rate") or 0),
+                     units, *text.values(), now, now)).lastrowid
                 stats["new"] += 1
                 stats["alerts"] += bool(order.get("alert"))
             else:
@@ -410,15 +449,49 @@ def clear_alert(order_id: int, db=None) -> None:
         con.execute("UPDATE trade_orders SET alert='',updated_at=? WHERE order_id=?", (utc_now(), order_id))
 
 
-def assign_goods(order_id: int, goods_id: int, db=None) -> None:
-    """Tell the program which product an unknown order is about."""
+def assign_goods(order_id: int, goods_id: int, db=None, *, units: int = 1) -> int:
+    """Tell the program which product an unknown order is about.
+
+    The answer is remembered for the same name and option, so later orders match by themselves,
+    and waiting orders with that name are matched now.  Returns how many orders were matched.
+    """
     get_goods(goods_id, db)
+    if not 1 <= int(units) <= 1000:
+        raise ValueError("한 번 주문에 몇 개가 들어가는지 1부터 1,000까지로 넣어 주세요.")
     with connect(db) as con:
         con.execute("BEGIN IMMEDIATE")
-        changed = con.execute("UPDATE trade_orders SET goods_id=?,updated_at=? WHERE order_id=? AND goods_id IS NULL",
-                              (goods_id, utc_now(), order_id)).rowcount
-        if changed:
-            _settle_stock(con, order_id)
+        order = con.execute("SELECT * FROM trade_orders WHERE order_id=? AND goods_id IS NULL", (order_id,)).fetchone()
+        if order is None:
+            return 0
+        name, option, same = _same(order["product_name"]), _same(order["option_name"]), [order_id]
+        if name:
+            con.execute("""INSERT INTO trade_matches(channel,product_name,option_name,goods_id,units,updated_at) VALUES(?,?,?,?,?,?)
+                ON CONFLICT(channel,product_name,option_name) DO UPDATE SET goods_id=excluded.goods_id,units=excluded.units,updated_at=excluded.updated_at""",
+                (order["channel"], name, option, goods_id, int(units), utc_now()))
+            same += [row["order_id"] for row in con.execute("SELECT order_id,product_name,option_name FROM trade_orders WHERE goods_id IS NULL AND channel=? AND order_id<>?",
+                                                            (order["channel"], order_id)).fetchall() if (_same(row["product_name"]), _same(row["option_name"])) == (name, option)]
+        for number in same:
+            con.execute("UPDATE trade_orders SET goods_id=?,units=?,updated_at=? WHERE order_id=?", (goods_id, int(units), utc_now(), number))
+            _settle_stock(con, number)
+    return len(same)
+
+
+def list_matches(db=None) -> list[dict]:
+    install(db)
+    with connect(db) as con:
+        return [dict(row) for row in con.execute("SELECT m.*,g.name AS goods_name FROM trade_matches m JOIN trade_goods g USING(goods_id) ORDER BY m.updated_at DESC")]
+
+
+def forget_match(channel: str, product_name: str, option_name: str, db=None) -> None:
+    """Later orders ask again; orders already matched stay as they are."""
+    with connect(db) as con:
+        con.execute("DELETE FROM trade_matches WHERE channel=? AND product_name=? AND option_name=?", (channel, product_name, option_name))
+
+
+def mark_printed(order_ids, printed: bool = True, db=None) -> None:
+    install(db)
+    with connect(db) as con:
+        con.executemany("UPDATE trade_orders SET printed_at=? WHERE order_id=?", [(utc_now() if printed else None, number) for number in order_ids])
 
 
 def set_invoice(order_id: int, courier: str, invoice: str, db=None) -> None:

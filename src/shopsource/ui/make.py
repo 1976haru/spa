@@ -127,7 +127,7 @@ class MakeScreens:
 
     def _make_market(self, key, mall, state, draw) -> None:
         ui = self.ui
-        unit = "원" if key not in maker.ENGLISH else "원으로 바꾼 값"
+        unit = "원" if key not in maker.ABROAD else "원으로 바꾼 값"
         with ui.row().classes("gap-4 flex-wrap items-center"):
             ui.label(f"① ‘{state['words'][0] if state['words'] else state['idea']}’을 찾아봅니다.").classes("font-semibold")
             for name, link in maker.look_links(key, state["words"][0] if state["words"] else state["idea"]):
@@ -158,7 +158,7 @@ class MakeScreens:
 
     def _make_money(self, key, mall, state, draw) -> None:
         ui, practice = self.ui, {"on": state["practice"]}
-        abroad = key in maker.ENGLISH
+        abroad = key in maker.ABROAD
         with ui.row().classes("w-full gap-4 flex-wrap"):
             cost = ui.number("사 오는 값 (원)", value=state["cost"], min=0, step=500, format="%d").classes("w-44")
             ship = ui.number("해외 배송비 (원)" if abroad else "내가 내는 배송비 (원)", value=state["ship"], min=0, step=500, format="%d").classes("w-44")
@@ -351,7 +351,7 @@ class MakeScreens:
         else:
             ui.label("필요한 정보를 모두 채웠습니다.").classes("text-green-800")
         with ui.row().classes("gap-3 flex-wrap"):
-            ui.button("빠진 정보 채우기", on_click=lambda: self._goods_dialog(state["goods_id"], maker.KIND_OF.get(key), key if key in {"smartstore", "shopee"} else None), icon="edit").props("outline" if not left else "color=primary unelevated")
+            ui.button("빠진 정보 채우기", on_click=lambda: self._goods_dialog(state["goods_id"], maker.KIND_OF.get(key), key if key in {"smartstore", "shopee", "qoo10"} else None), icon="edit").props("outline" if not left else "color=primary unelevated")
             ui.button("글 고치기", on_click=lambda: draw("page"), icon="article").props("outline")
         words = {API: f"다음: {mall['label']} 계정 연결하고 올리기", CONSIGN: "다음: 올릴 쇼핑몰 고르기"}.get(mall["desk"], "다음: 상품표 받아 올리기")
         with ui.element("section").classes("hub-next"):
