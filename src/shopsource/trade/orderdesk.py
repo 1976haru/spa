@@ -18,7 +18,7 @@ from .store import CANCELLED, CONFIRMED, HOLD, NEW, PAID, REFUND, REQUESTED, SHI
 # What the operator can look at.  The first one is what needs work.
 VIEWS = {"open": ("처리할 주문", store.OPEN), "new": ("새 주문", (NEW,)), "invoice": ("송장 기다림", (CONFIRMED, REQUESTED)), "sent": ("보냄", (SHIPPED,)),
          "cancel": ("취소·환불", (CANCELLED, REFUND)), "wait": ("입금·모집 중", (WAIT_PAY, PAID)), "all": ("모두", tuple(store.STATUS_KO))}
-ABROAD = {"shopee", "qoo10", "shopify"}
+ABROAD = {"shopee", "shopify"}
 LATE_DAYS = 2                     # our own reminder line; each mall has its own deadline
 
 

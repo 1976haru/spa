@@ -32,19 +32,19 @@ def test_amazon_goods_only_go_to_shopify_while_every_mall_has_a_desk():
     assert set(ROUTES) == {"SPARK", "SHOPIFY_DRAFT"}
     assert all(channel.ready for channel in CHANNELS.values())
     assert {key: channel.desk for key, channel in CHANNELS.items() if channel.desk} == {
-        "shopee": "SHEET", "qoo10": "SHEET", "coupang": "API", "smartstore": "API", "ai_group": "BROKER", "health": "CONSIGN", "beauty": "CONSIGN", "farm": "CONSIGN", "danggeun": "GROUP"}
+        "shopee": "SHEET", "coupang": "API", "smartstore": "API", "ai_group": "BROKER", "health": "CONSIGN", "beauty": "CONSIGN", "farm": "CONSIGN", "danggeun": "GROUP"}
     assert find_route("SPARK")[1].live is False and find_route("SHOPIFY_DRAFT")[1].live is True
     with pytest.raises(ValueError):
         find_route("smartstore")
 
 
-STREET = ["쇼피파이", "쇼피", "큐텐 재팬", "쿠팡", "스마트스토어", "AI 공동구매", "건강식품", "화장품", "농수산물"]
+STREET = ["쇼피파이", "쇼피", "쿠팡", "스마트스토어", "AI 공동구매", "건강식품", "화장품", "농수산물"]
 
 
 def test_every_mall_stands_on_the_street_from_the_start(db):
     malls = list_malls(db)
     assert [mall["label"] for mall in malls] == STREET
-    assert all(len(mall["stages"]) == 4 for mall in malls) and len({mall["color"] for mall in malls}) == 9
+    assert all(len(mall["stages"]) == 4 for mall in malls) and len({mall["color"] for mall in malls}) == 8
     assert all(contrast_ratio(mall["color"], "#FFFFFF") >= 4.5 for mall in malls)
 
 

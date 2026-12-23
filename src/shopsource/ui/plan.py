@@ -274,7 +274,7 @@ class PlanScreens:
             ui.label("숫자는 모두 예시입니다. 내 상품의 값으로 바꾸세요. 수수료는 상품 분류마다 달라 판매자 화면에서 확인해야 합니다.").classes("ss-help")
             with ui.row().classes("w-full gap-4 flex-wrap"):
                 fields = {name: ui.number(label, value={**start, "fee": FEE_GUESS.get(key, 10)}[name], min=0).props("debounce=400").classes("w-52") for name, label in labels.items()}
-            vat = ui.checkbox("부가세가 있는 상품이고 나는 일반과세 사업자", value=key not in {"shopify", "shopee", "qoo10", "farm"})
+            vat = ui.checkbox("부가세가 있는 상품이고 나는 일반과세 사업자", value=key not in {"shopify", "shopee", "farm"})
             box = ui.column().classes(PANEL)
 
             def show():

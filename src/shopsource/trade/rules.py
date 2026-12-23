@@ -134,19 +134,12 @@ def goods_findings(goods: dict, channel: str = "", licences: dict | None = None,
     if channel:
         price = sale_price(goods, channel, db)
         need(price, "가격 규칙이 없습니다. 쇼핑몰 화면에서 가격을 먼저 저장해 주세요.")
-        if extra.get("min_price") and price and channel not in ("shopee", "qoo10"):
+        if extra.get("min_price") and price and channel != "shopee":
             need(price >= int(extra["min_price"]), f"공급처가 정한 최저 판매가 {int(extra['min_price']):,}원보다 쌉니다. 판매가를 올려 주세요.")
     if channel == "coupang":
         need(all(item.startswith(("http://", "https://")) for item in goods["images"]),
              "쿠팡은 인터넷 주소로 된 사진만 받습니다. 사진 주소를 넣어 주세요.")
         need(all(len(item) <= 200 for item in goods["images"]), "쿠팡에 보낼 사진 주소는 200자까지만 됩니다.")
-    if channel == "qoo10":
-        need(extra.get("name_ja"), "일본어 상품 이름을 적어 주세요.")
-        need(extra.get("weight_kg"), "포장한 무게(kg)를 적어 주세요.")
-        if kind == BEAUTY:
-            found.append(Finding(WARN, "일본에 화장품을 팔 때는 성분 표시와 수입 절차를 큐텐과 배송업체에 먼저 확인하세요."))
-        if food:
-            found.append(Finding(WARN, "식품은 일본 수입 규정이 따로 있습니다. 보낼 수 있는 품목인지 먼저 확인하세요."))
     if channel == "shopee":
         need(extra.get("name_en"), "영어 상품 이름을 적어 주세요.")
         need(extra.get("weight_kg"), "포장한 무게(kg)를 적어 주세요.")

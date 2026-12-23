@@ -201,7 +201,7 @@ class TradeScreens:
                     else:
                         state = ", ".join(SCOPE_KO.get(key, key) for key, row in mine.items() if row["remote_id"]) or "아직 안 올림"
                         todo = stops[0] if stops else "준비됨"
-                    rows.append({"id": goods["goods_id"], "name": goods["name"], "cost": won(goods["cost"] + goods["ship_cost"]), "price": self._shopee_prices(goods) if channel == "shopee" else self._yen_price(goods) if channel == abroad.QOO10 else won(price),
+                    rows.append({"id": goods["goods_id"], "name": goods["name"], "cost": won(goods["cost"] + goods["ship_cost"]), "price": self._shopee_prices(goods) if channel == "shopee" else won(price),
                                  "stock": f"{goods['stock']}개" + (" (모자람)" if goods["stock"] < 0 else ""), "state": state, "todo": todo})
                 table.rows = rows
                 table.update()
@@ -217,17 +217,9 @@ class TradeScreens:
             elif channel == "shopee":
                 with bar:
                     self._shopee_buttons(table)
-            elif channel == abroad.QOO10:
-                with bar:
-                    self._japan_buttons(table)
             elif channel:
                 with bar:
                     self._sheet_buttons(channel, table)
-
-    @staticmethod
-    def _yen_price(goods: dict) -> str:
-        price = abroad.yen(goods) if abroad.japan_settings()["shipping"] else None
-        return f"{price:,}엔" if price else "환율, 배송비, 가격 규칙 필요"
 
     @staticmethod
     def _shopee_prices(goods: dict) -> str:
@@ -303,10 +295,9 @@ class TradeScreens:
                         category.set_options(dict(list(found.items())[:200]), value=next(iter(found)))
 
                     ui.button("찾기", on_click=find, icon="search").props("outline")
-            with ui.expansion("해외 판매 정보 (쇼피, 큐텐)", icon="public", value=channel in ("shopee", abroad.QOO10)).classes("w-full"):
+            with ui.expansion("해외 판매 정보 (쇼피)", icon="public", value=channel == "shopee").classes("w-full"):
                 with ui.row().classes("w-full gap-4 flex-wrap"):
                     more["name_en"] = ui.input("영어 상품 이름 (쇼피)", value=extra.get("name_en") or "").classes("w-80")
-                    more["name_ja"] = ui.input("일본어 상품 이름 (큐텐)", value=extra.get("name_ja") or "").classes("w-80")
                     more["weight_kg"] = ui.number("포장한 무게 (kg)", value=extra.get("weight_kg"), min=0, step=0.1).classes("w-40")
             checks = ui.column().classes("w-full gap-1")
 
@@ -660,8 +651,6 @@ class TradeScreens:
                 ui.label("쇼피 셀러센터에서 대량등록 양식을 받아 이 표의 내용을 옮겨 붙이세요. 주문은 셀러센터에서 받은 주문 파일을 아래에 넣으면 됩니다.").classes("ss-help")
             self._country_card()
             self._boost_card()
-        elif key == abroad.QOO10:
-            self._japan_card()
         self._spot("goods")
         self._goods_table(key, None)
         with ui.card().classes("w-full p-6 gap-3"):
@@ -670,8 +659,7 @@ class TradeScreens:
             self._order_upload(key)
         self._spot("price")
         self._price_card("KRW", f"{mall['label']} 가격 정하기", "공급가를 넣어 보고 얼마가 남는지 확인하세요. "
-                         + ("쇼피에서는 여기의 남길 이익, 최소 이익, 환불 대비만 쓰고 수수료는 위의 나라별 값을 씁니다." if key == "shopee" else "큐텐에서는 여기의 남길 이익, 최소 이익, 환불 대비만 쓰고 수수료는 위의 값을 씁니다." if key == abroad.QOO10
-                            else "수수료는 임시값이니 실제 수수료를 알면 고쳐서 저장하세요."), scope=channel_scope(key))
+                         + ("쇼피에서는 여기의 남길 이익, 최소 이익, 환불 대비만 쓰고 수수료는 위의 나라별 값을 씁니다." if key == "shopee" else "수수료는 임시값이니 실제 수수료를 알면 고쳐서 저장하세요."), scope=channel_scope(key))
 
     def _order_upload(self, channel: str) -> None:
         ui, shop = self.ui, None
@@ -681,8 +669,8 @@ class TradeScreens:
         async def read(event):
             data, name = await uploaded(event)
             rows = await self._call(sheets.read_orders, data, name)
-            if rows is not None and channel in ("shopee", abroad.QOO10):
-                rows = await self._call(abroad.foreign_orders, rows, channel, shop.value if shop else "")
+            if rows is not None and channel == "shopee":
+                rows = await self._call(abroad.foreign_orders, rows, shop.value)
             if rows is None:
                 return
             result = await self._call(store.save_orders, channel, rows)

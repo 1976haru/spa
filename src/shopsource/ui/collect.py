@@ -1,4 +1,4 @@
-"""상품 모으기, 상세페이지 그림, 큐텐 화면, 쇼피 끌어올리기, 쇼피파이 브랜드와 Printful."""
+"""상품 모으기, 상세페이지 그림, 쇼피 끌어올리기, 쇼피파이 브랜드와 Printful."""
 from __future__ import annotations
 
 import base64
@@ -222,68 +222,7 @@ class CollectScreens:
 
             ui.button("그림 만들기", on_click=make, icon="image").props("color=primary unelevated").classes("self-start")
 
-    # ---- Qoo10 and Shopee ---------------------------------------------------------------------------------------------------
-
-    def _japan_card(self) -> None:
-        ui, settings, fields = self.ui, abroad.japan_settings(), {}
-        with ui.card().classes(CARD):
-            ui.label("큐텐은 엑셀로 올립니다").classes("ss-card-title")
-            ui.label("QSM에서 대량등록 양식을 받아 아래 상품표의 내용을 옮겨 붙이세요. 주문은 QSM에서 받은 주문 파일을 넣으면 됩니다.")
-            with ui.row().classes("w-full gap-3 items-end flex-wrap"):
-                for key, label in (("rate", "환율 (1엔당 원)"), ("shipping", "일본 배송비 (원)"), ("commission", "판매 수수료 %"), ("payment", "결제 수수료 %"), ("other", "그 밖의 비용 %")):
-                    fields[key] = ui.number(label, value=settings[key] or None, min=0).classes("w-44")
-
-            async def rate():
-                value = await self._call(abroad.fetch_yen)
-                if value:
-                    fields["rate"].value = value
-                    ui.notify(f"1엔에 {value:,.2f}원을 넣었습니다. [저장]을 누르면 가격에 쓰입니다.", type="positive")
-
-            async def save():
-                if await self._call(abroad.save_japan, {key: item.value for key, item in fields.items()}):
-                    ui.notify("저장했습니다.", type="positive")
-                    self._goods_changed()
-
-            with ui.row().classes("gap-3 items-center flex-wrap"):
-                ui.button("저장", on_click=save, icon="save").props("color=primary unelevated")
-                ui.button("오늘 환율 가져오기", on_click=rate, icon="currency_exchange").props("outline")
-                ui.link("큐텐 공식 수수료 표", abroad.FEE_PAGE, new_tab=True)
-            ui.label("수수료 10%는 패션과 화장품에 많이 쓰이는 시작 값입니다. 상품 분류의 요율을 확인해 고치세요.").classes("ss-help")
-            ui.label(abroad.EVENTS).classes("bg-blue-50 rounded-xl p-4 w-full")
-
-    def _japan_buttons(self, table) -> None:
-        ui = self.ui
-
-        async def export():
-            rows = self._chosen(table)
-            if not rows:
-                return
-            result = await self._call(abroad.japan_table, [row["id"] for row in rows])
-            if result:
-                if result["file"]:
-                    ui.download(result["file"])
-                self._report(f"상품 {result['count']}개의 표를 만들었습니다.", result["skipped"])
-
-        def japanese():
-            rows = self._chosen(table)
-            if not rows:
-                return
-            _dialog, card = self._window_dialog("일본어 이름과 설명 만들기", 760)
-            with card:
-                ui.label("무료 AI에 붙여 넣고, 받은 이름을 아래에 적으세요. 번역이 맞는지 다른 AI나 일본어를 아는 분에게 한 번 더 물어보세요.")
-                goods = store.get_goods(rows[0]["id"])
-                self._copy_box("AI에게 부탁할 글", abroad.japanese_request(goods))
-                name = ui.input("일본어 상품 이름", value=goods["extra"].get("name_ja") or "").classes("w-full")
-
-                async def save():
-                    if await self._call(store.save_goods, {"extra": {"name_ja": name.value or ""}}, goods["goods_id"]):
-                        _dialog.close()
-                        self._goods_changed()
-
-                ui.button("이름 저장", on_click=save, icon="save").props("color=primary unelevated").classes("self-start")
-
-        ui.button("큐텐 상품표 받기", on_click=export, icon="download").props("color=primary unelevated")
-        ui.button("일본어 이름 만들기", on_click=japanese, icon="translate").props("outline")
+    # ---- Shopee -------------------------------------------------------------------------------------------------------------
 
     def _boost_card(self) -> None:
         ui = self.ui

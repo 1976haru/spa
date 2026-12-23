@@ -258,7 +258,7 @@ class MoneyScreens:
             with box:
                 if not rows:
                     ui.label("이 달에 해외로 보낸 주문이 없습니다.").classes("font-bold")
-                    ui.label("쇼피나 큐텐 주문 파일을 넣고 보냄으로 바꾸면 여기에 모입니다.")
+                    ui.label("쇼피 주문 파일을 넣고 보냄으로 바꾸면 여기에 모입니다.")
                     return
                 self._plain_table(("상품", "보낸 날", "쇼핑몰", "주문번호", "해외 금액", "환율", "원화"), [
                     (row["goods_name"] or row["product_name"], str(row["sent_on"]), self._names.get(row["channel"], row["channel"]), row["order_no"], orderdesk.money(row) if row["currency"] != "KRW" else "", f"{row['rate']:,.2f}" if row["rate"] else "없음", _signed(row["amount"])) for row in rows])

@@ -351,7 +351,7 @@ class MakeScreens:
         else:
             ui.label("필요한 정보를 모두 채웠습니다.").classes("text-green-800")
         with ui.row().classes("gap-3 flex-wrap"):
-            ui.button("빠진 정보 채우기", on_click=lambda: self._goods_dialog(state["goods_id"], maker.KIND_OF.get(key), key if key in {"smartstore", "shopee", "qoo10"} else None), icon="edit").props("outline" if not left else "color=primary unelevated")
+            ui.button("빠진 정보 채우기", on_click=lambda: self._goods_dialog(state["goods_id"], maker.KIND_OF.get(key), key if key in {"smartstore", "shopee"} else None), icon="edit").props("outline" if not left else "color=primary unelevated")
             ui.button("글 고치기", on_click=lambda: draw("page"), icon="article").props("outline")
         words = {API: f"다음: {mall['label']} 계정 연결하고 올리기", CONSIGN: "다음: 올릴 쇼핑몰 고르기"}.get(mall["desk"], "다음: 상품표 받아 올리기")
         with ui.element("section").classes("hub-next"):

@@ -68,7 +68,6 @@ CHANNELS: dict[str, Channel] = {channel.key: channel for channel in (
         Route("SHOPIFY_DRAFT", "쇼피파이 (비공개 초안)", shopify.deliver_draft, live=True, connected=shopify.is_connected),
     )),
     Channel("shopee", "쇼피", "KRW", "해외 손님에게 파는 역직구", "#c2410c", desk=SHEET),
-    Channel("qoo10", "큐텐 재팬", "KRW", "일본 손님에게 파는 역직구", "#b3261e", desk=SHEET),
     Channel("coupang", "쿠팡", "KRW", "쿠팡에서 한국 손님에게", "#b4134f", desk=API),
     Channel("smartstore", "스마트스토어", "KRW", "네이버에서 한국 손님에게", "#15803d", desk=API),
     Channel("ai_group", "AI 공동구매", "KRW", "업체와 인플루언서를 이어 주고 수수료", "#6d4ad6", _BROKER, desk=BROKER),

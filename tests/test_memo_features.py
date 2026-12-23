@@ -1,4 +1,4 @@
-"""Settlement, tax, collecting, pictures, Qoo10, boost, Printful, promotion and buyers."""
+"""Settlement, tax, collecting, pictures, boost, Printful, promotion and buyers."""
 import io
 import json
 import uuid
@@ -11,8 +11,7 @@ pytest.importorskip("openpyxl")
 from PIL import Image
 
 from shopsource.db import connect
-from shopsource.pricing import channel_scope, save_policy
-from shopsource.trade import abroad, collect, customers, ledger, orderdesk, picture, printful, promo, store
+from shopsource.trade import abroad, collect, customers, ledger, orderdesk, picture, printful, promo, shopee, store
 
 
 @pytest.fixture
@@ -25,7 +24,7 @@ def db():
 
 def basket(db, **extra):
     return store.save_goods({"name": "접이식 바구니", "cost": 5000, "ship_cost": 3000, "stock": 50, "description": "가벼운 바구니\n■ 특징\n- 접으면 얇습니다",
-                             "images": ["https://img.test/1.jpg"], "extra": {"origin": "국내산", "name_en": "Foldable basket", "name_ja": "折りたたみバスケット", "weight_kg": .5, **extra}}, db=db)
+                             "images": ["https://img.test/1.jpg"], "extra": {"origin": "국내산", "name_en": "Foldable basket", "weight_kg": .5, **extra}}, db=db)
 
 
 def order(number, **values):
@@ -69,14 +68,8 @@ def test_pictures(db):
     assert "<script" not in picture.logo_svg("<script>", "word", "#1f4e79")
 
 
-def test_japan_table_orders_and_boost(db):
+def test_boost_turns(db):
     goods = basket(db)
-    save_policy({"currency": "KRW"}, store_id=channel_scope("qoo10"), db=db)
-    abroad.save_japan({"rate": 9, "shipping": 5000, "commission": 10, "payment": 0, "other": 2}, db)
-    price = abroad.yen(store.get_goods(goods, db), db)
-    assert price and price % 10 == 0
-    assert abroad.japan_table([goods], db, db.parent)["count"] == 1
-    assert abroad.foreign_orders([order(1, amount=1000)], "qoo10", "", db)[0]["amount"] == 9000
     now = datetime(2026, 12, 23, 10)
     assert abroad.boost_plan("SG", db, now)["ready"]
     abroad.boosted("SG", [goods], db, now)
@@ -93,7 +86,7 @@ def test_printful(db):
 
 def test_promotion(db):
     goods = store.get_goods(basket(db), db)
-    for mall in ("smartstore", "shopify", "qoo10"):
+    for mall in ("smartstore", "shopify"):
         assert 1 <= len(promo.hashtags(goods, mall)) <= 5
         assert len(promo.calendar([goods], mall, date(2026, 12, 23))) == 14
         assert len(promo.seo(goods, mall, "Tidy")["title"]) <= 60
@@ -117,9 +110,10 @@ def test_questions_and_buyers(db):
 
 def test_profit_abroad_counts_the_fare_once_per_parcel(db):
     basket(db)
-    abroad.save_japan({"rate": 10, "shipping": 5000, "commission": 10, "payment": 0, "other": 0}, db)
+    shopee.save_countries({"SG": {"rate": 1000, "shipping": 5000, "commission": 10, "payment": 0, "other": 0}}, db)
     day = date.today()
-    store.save_orders("qoo10", abroad.foreign_orders([order(1, amount=2000), {**order(1, amount=2000), "line_id": "L1b"}], "qoo10", "", db), db)
+    store.save_orders("shopee", abroad.foreign_orders([order(1, amount=20), {**order(1, amount=20), "line_id": "L1b"}], "SG", db), db)
+    assert {row["amount"] for row in store.list_orders(db=db)} == {20000}
     with connect(db) as con:
         con.execute("UPDATE trade_orders SET status='SHIPPED'")
     assert ledger.report(day - timedelta(days=2), day + timedelta(days=2), db)["total"]["spent"] == 5000

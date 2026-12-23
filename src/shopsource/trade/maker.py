@@ -14,7 +14,7 @@ from .guides import FEE_GUESS
 from .rules import STOP, Finding, goods_findings, wording
 
 ENGLISH = {"shopee"}                    # written in English from the start
-ABROAD = {"shopee", "qoo10"}            # priced in local money; Qoo10 goods are written in Korean first, then translated
+ABROAD = {"shopee"}                     # priced in local money
 KIND_OF = {"health": store.HEALTH, "farm": store.FARM, "beauty": store.BEAUTY}
 STEPS = (("pick", "상품 고르기"), ("market", "시장 보기"), ("money", "남는 돈 보기"), ("name", "이름 짓기"), ("page", "상세페이지"), ("finish", "확인하고 저장"))
 EXAMPLE = {"cost": 9000, "ship": 3000, "price": 19900}
@@ -37,11 +37,6 @@ _ABROAD = (
     _idea("수면 양말", "fuzzy socks|korean ankle socks|cozy sleep socks", "크기가 단순해 반품이 적은 편입니다.", "발 크기, 섬유 비율, 세탁 방법"),
     _idea("화장품 파우치", "makeup pouch|travel cosmetic bag|korean pouch", "납작하게 접혀 부피가 작습니다.", "크기, 안감, 지퍼"),
     _idea("휴대폰 손목 줄", "phone wrist strap|phone charm strap|beaded phone strap", "가볍고 여러 색을 함께 팔기 좋습니다.", "길이, 버티는 무게, 연결 방법"))
-_JAPAN = (
-    _idea("헤어 집게핀", "큰 집게핀|한국 집게핀|머리 집게", "가볍고 잘 깨지지 않아 일본 배송비가 적게 듭니다.", "재질, 크기, 색 종류"),
-    _idea("수면 양말", "수면양말|두꺼운 양말|겨울 양말", "크기가 단순해 반품이 적은 편입니다. 일본은 센티미터로 크기를 적습니다.", "발 크기(cm), 섬유 비율, 세탁 방법"),
-    _idea("화장품 파우치", "여행용 파우치|화장품 파우치|접이식 파우치", "납작하게 접혀 부피가 작습니다.", "크기, 안감, 지퍼"),
-    _idea("머리띠와 곱창밴드", "세안 밴드|곱창 머리끈|극세사 머리띠", "여러 색을 묶어 한 봉투로 보내기 좋습니다.", "색 종류, 재질, 묶음 수"))
 _HEALTH = (
     _idea("견과 한 봉지", "하루견과|견과류 소포장|혼합 견과", "일반 식품이라 건강기능식품 신고 없이 시작할 수 있습니다. 식품 영업신고가 필요한 방식인지는 확인하세요.", "견과 비율, 알레르기 표시, 소비기한"),
     _idea("곡물 선식", "아침 대용 선식|곡물 선식|미숫가루", "바쁜 아침이라는 쓰임이 뚜렷합니다.", "곡물 종류, 당류, 한 번 먹는 양"),
@@ -65,7 +60,7 @@ def ideas(mall: str, today: date | None = None) -> list[dict]:
                     seen.add(clean)
                     rows.append(_idea(clean, f"{clean} 산지직송|제철 {clean}|{clean} 택배", f"{row['month']}월 제철입니다. 산지마다 때가 다르니 먼저 물어보세요.", "크기와 등급, 한 상자 무게, 보내는 요일"))
         return rows
-    return [dict(row) for row in {store.HEALTH: _HEALTH, store.BEAUTY: _BEAUTY}.get(kind, _ABROAD if mall in ENGLISH else _JAPAN if mall == "qoo10" else _HOME)]
+    return [dict(row) for row in {store.HEALTH: _HEALTH, store.BEAUTY: _BEAUTY}.get(kind, _ABROAD if mall in ENGLISH else _HOME)]
 
 
 def look_links(mall: str, word: str) -> list[tuple[str, str]]:
@@ -73,8 +68,6 @@ def look_links(mall: str, word: str) -> list[tuple[str, str]]:
     text = quote(word)
     if mall in ENGLISH:
         return [("쇼피 싱가포르에서 보기", f"https://shopee.sg/search?keyword={text}"), ("쇼피 말레이시아에서 보기", f"https://shopee.com.my/search?keyword={text}")]
-    if mall == "qoo10":
-        return [("큐텐 재팬에서 보기", f"https://www.qoo10.jp/s/?keyword={text}"), ("일본 아마존에서 보기", f"https://www.amazon.co.jp/s?k={text}")]
     naver = ("네이버 쇼핑에서 보기", f"https://search.shopping.naver.com/search/all?query={text}")
     coupang = ("쿠팡에서 보기", f"https://www.coupang.com/np/search?q={text}")
     return [coupang, naver] if mall == "coupang" else [naver, coupang]

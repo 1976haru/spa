@@ -126,7 +126,7 @@ BEGIN UPDATE trade_orders SET shipped_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WH
 EXTRA_FIELDS = ("origin", "maker", "capacity", "expiry", "storage", "ingredients", "food_kind", "report_no", "review_no",
                 "imported", "gmo", "tax_free", "fresh", "name_en", "weight_kg", "keywords", "unit_price", "claims_checked",
                 "cosmetic_seller", "functional", "coupang_attributes", "smartstore_category", "smartstore_category_name", "detail_images",
-                "name_ja", "min_price", "source_url")
+                "min_price", "source_url")
 SUPPLIER_FIELDS = ("cost", "ship_cost", "stock")          # refreshed when a supplier file is read again
 MAX_TEXT = 20000
 

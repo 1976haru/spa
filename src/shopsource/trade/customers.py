@@ -102,8 +102,6 @@ def review_list(db=None, today: date | None = None) -> list[dict]:
 
 def review_message(row: dict) -> str:
     item = row["goods_name"] or row["product_name"]
-    if row["channel"] == "qoo10":
-        return f"{row['receiver']}様\n\nご注文の商品は無事に届きましたでしょうか。問題がありましたら、先にご連絡ください。すぐに対応いたします。\nよろしければ、良い点も気になる点も、率直なレビューをお願いいたします。"
     if row["channel"] in ENGLISH:
         return f"Hi {row['receiver']},\n\nDid your order arrive safely? If anything is wrong, please message me first and I'll fix it.\nIf you have a minute, an honest review, good or bad, would really help other buyers. Thank you!"
     return f"{row['receiver']}님, 안녕하세요.\n\n{item}은(는) 잘 받으셨나요? 불편한 점이 있으면 먼저 말씀해 주세요. 바로 살펴보겠습니다.\n써 보신 느낌을 좋은 점과 아쉬운 점 모두 솔직하게 남겨 주시면 다음 손님께 큰 도움이 됩니다. 감사합니다."

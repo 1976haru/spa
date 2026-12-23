@@ -104,8 +104,6 @@ def lowest_price(cost: float, ship: float, fee: float, want: float, *, ads: floa
 
 def _abroad_ship(row: dict, db=None) -> float:
     """What it costs to send one parcel abroad, from the values saved for that mall."""
-    if row["channel"] == "qoo10":
-        return float(store.cache_get("qoo10:japan", {}, db).get("shipping") or 0)
     if row["channel"] == "shopee":
         return float(next((country["shipping"] for country in shopee.country_settings(db).values() if country["label"] == row["shop"]), 0) or 0)
     return 0.0
