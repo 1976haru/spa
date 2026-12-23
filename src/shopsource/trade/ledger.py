@@ -13,7 +13,7 @@ from pathlib import Path
 from ..db import connect, utc_now
 from ..paths import EXPORT_DIR
 from ..pricing import channel_scope, get_policy
-from . import orderdesk, store
+from . import orderdesk, shopee, store
 from .guides import FEE_GUESS
 from .sheets import read_rows, write_xlsx
 
@@ -102,14 +102,26 @@ def lowest_price(cost: float, ship: float, fee: float, want: float, *, ads: floa
 
 # ---- sales of a period ----------------------------------------------------------------------------------------------
 
+def _abroad_ship(row: dict, db=None) -> float:
+    """What it costs to send one parcel abroad, from the values saved for that mall."""
+    if row["channel"] == "qoo10":
+        return float(store.cache_get("qoo10:japan", {}, db).get("shipping") or 0)
+    if row["channel"] == "shopee":
+        return float(next((country["shipping"] for country in shopee.country_settings(db).values() if country["label"] == row["shop"]), 0) or 0)
+    return 0.0
+
+
 def sales(start: date, end: date, db=None) -> list[dict]:
     """Sent orders with their cost and fee.  A settled order uses what the mall really paid."""
     install(db)
     paid = settled(db)
-    rows = []
+    rows, parcels = [], set()
     for row in orderdesk.sent_between(start, end, db):
         pieces = row["quantity"] * row["units"]
         cost = (row["cost"] or 0) * pieces + (row["ship_cost"] or 0)
+        if (row["channel"], row["order_no"]) not in parcels:  # one parcel, one fare
+            cost += _abroad_ship(row, db)
+            parcels.add((row["channel"], row["order_no"]))
         percent, _guess = fee_percent(row["channel"], db)
         real = paid.get((row["channel"], row["order_no"]))
         shared = _share(row, real, db) if real and row["currency"] == "KRW" else None

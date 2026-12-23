@@ -181,7 +181,7 @@ class TradeScreens:
                 search = ui.input(placeholder="상품 찾기").props("outlined dense clearable")
             bar = ui.row().classes("w-full gap-3 flex-wrap items-center")
             table = ui.table(columns=columns, rows=[], row_key="id", pagination=15, selection="multiple" if channel else None).classes("w-full").props(
-                'flat wrap-cells rows-per-page-label="한 번에 보기"')
+                'flat wrap-cells no-data-label="아직 없습니다" no-results-label="찾는 것이 없습니다" rows-per-page-label="한 번에 보기"')
             table.bind_filter_from(search, "value")
             table.add_slot("body-cell-edit", '<q-td :props="props"><q-btn outline no-wrap label="고치기" @click="() => $parent.$emit(\'edit\', props.row.id)" /> <q-btn flat no-wrap label="그림" @click="() => $parent.$emit(\'picture\', props.row.id)" /></q-td>')
             table.on("picture", lambda event: self._picture_dialog(event.args))
@@ -1255,7 +1255,7 @@ class TradeScreens:
                 if places:
                     ui.select({"": "모든 샵", **{name: name for name in places}}, value=view["shop"] if view["shop"] in places else "", label="나라·샵", on_change=lambda event: change(shop=event.value)).classes("w-36")
                 ui.input("찾기", placeholder="이름, 상품, 주문번호, 송장", value=view["words"], on_change=lambda event: change(words=event.value or "")).props("clearable debounce=300").classes("w-64")
-            table = ui.table(columns=columns, rows=[], row_key="id", pagination=15, selection="multiple").classes("w-full").props('flat wrap-cells rows-per-page-label="한 번에 보기"')
+            table = ui.table(columns=columns, rows=[], row_key="id", pagination=15, selection="multiple").classes("w-full").props('flat wrap-cells no-data-label="여기에 해당하는 주문이 없습니다" rows-per-page-label="한 번에 보기"')
             table.add_slot("body-cell-invoice", '<q-td :props="props">{{ props.value }} <q-btn outline no-wrap label="열기" @click="() => $parent.$emit(\'invoice\', props.row.id)" /></q-td>')
             table.on("invoice", lambda event: self._one_order(self._orders_now[event.args], draw))
             with ui.row().classes("gap-3 flex-wrap"):

@@ -10,6 +10,7 @@ import pytest
 pytest.importorskip("openpyxl")
 from PIL import Image
 
+from shopsource.db import connect
 from shopsource.pricing import channel_scope, save_policy
 from shopsource.trade import abroad, collect, customers, ledger, orderdesk, picture, printful, promo, store
 
@@ -112,3 +113,13 @@ def test_questions_and_buyers(db):
     assert asked["topic"] == "track" and "손님" in asked["draft"]
     customers.close_question(asked["question_id"], "답", db)
     assert customers.waiting(db) == 0 and customers.review_list(db) == []
+
+
+def test_profit_abroad_counts_the_fare_once_per_parcel(db):
+    basket(db)
+    abroad.save_japan({"rate": 10, "shipping": 5000, "commission": 10, "payment": 0, "other": 0}, db)
+    day = date.today()
+    store.save_orders("qoo10", abroad.foreign_orders([order(1, amount=2000), {**order(1, amount=2000), "line_id": "L1b"}], "qoo10", "", db), db)
+    with connect(db) as con:
+        con.execute("UPDATE trade_orders SET status='SHIPPED'")
+    assert ledger.report(day - timedelta(days=2), day + timedelta(days=2), db)["total"]["spent"] == 5000

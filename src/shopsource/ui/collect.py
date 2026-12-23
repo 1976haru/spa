@@ -70,7 +70,7 @@ class CollectScreens:
                     ui.label(f"{found['total']:,}개 가운데 {len(found['rows'])}개를 보여 드립니다. 넣을 것을 고르세요.").classes("font-semibold")
                     columns = [{"name": key, "label": label, "field": key, "align": "left", "sortable": True} for key, label in (("name", "상품"), ("price", "공급가"), ("ship", "배송비"))]
                     rows = [{"id": str(row["no"]), "name": row["name"], "price": won(row.get("price")), "ship": won(row.get("ship")) if row.get("ship") is not None else ""} for row in found["rows"]]
-                    table = ui.table(columns=columns, rows=rows, row_key="id", selection="multiple", pagination=10).classes("w-full").props("flat wrap-cells")
+                    table = ui.table(columns=columns, rows=rows, row_key="id", selection="multiple", pagination=10).classes("w-full").props('flat wrap-cells no-data-label="찾은 상품이 없습니다" rows-per-page-label="한 번에 보기"')
 
                     async def take():
                         if not table.selected:
@@ -155,6 +155,7 @@ class CollectScreens:
                             value = await self._call(collect.exchange, currency.value)
                             if value:
                                 fields["rate"].value = value
+                                ui.notify(f"오늘 환율 {value:,.2f}원을 넣었습니다.", type="positive")
 
                         ui.button("오늘 환율", on_click=rate, icon="currency_exchange").props("outline")
                     place = ui.column().classes("w-full")
@@ -236,6 +237,7 @@ class CollectScreens:
                 value = await self._call(abroad.fetch_yen)
                 if value:
                     fields["rate"].value = value
+                    ui.notify(f"1엔에 {value:,.2f}원을 넣었습니다. [저장]을 누르면 가격에 쓰입니다.", type="positive")
 
             async def save():
                 if await self._call(abroad.save_japan, {key: item.value for key, item in fields.items()}):
